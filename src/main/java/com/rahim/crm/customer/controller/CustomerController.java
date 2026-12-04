@@ -6,6 +6,7 @@ import com.rahim.crm.customer.dto.CustomerResponse;
 import com.rahim.crm.customer.service.CustomerService;
 import com.rahim.crm.dto.ApiResponse;
 import com.rahim.crm.customer.dto.CustomerUpdateRequest;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/customers")
+@Tag(name = "Customers (Staff)", description = "Admin and Branch Manager customer management")
 public class CustomerController {
 
     private final CustomerService customerService;

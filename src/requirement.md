@@ -1,916 +1,500 @@
-Consumer Electronics After-Sales CRM
-Project Implementation Blueprint & Development Roadmap
-Project type: Modular-monolith web application
-Backend: Java 21, Spring Boot 3.5.x, Spring Security, Spring Data
-JPA, Hibernate
-Database: MySQL
-Frontend: React + TypeScript (planned; current development focus is
-backend)
-API style: REST/JSON
-Authentication: JWT access-token authentication, BCrypt password
-hashing
-Status: Core authentication, branch management, branch-manager
-management, and technician management have been implemented.
-Branch-level authorization is the current checkpoint and must be
-verified before moving on.
-1. Project vision
-   Build a centralized after-sales service CRM for a consumer-electronics
-   company operating through multiple service branches.
+I Coding Agent Brief --- Consumer Electronics After-Sales CRM Frontend
+Your mission
+Implement the frontend for the existing Consumer Electronics
+After-Sales CRM. Work directly in the existing frontend repository,
+preserve working code, and integrate with the existing Spring Boot
+backend.
 
-The system should manage the complete service journey:
-1. A customer registers and registers a purchased product.
-2. The customer submits a complaint against that product.
-3. The system validates warranty and product-support information.
-4. The complaint is routed to the appropriate service branch.
-5. A branch manager reviews the complaint and arranges an appointment
-   or assigns a technician.
-6. The technician diagnoses and repairs the product, recording work,
-   parts, time, and safety checks.
-7. The customer receives status updates and can confirm completion or
-   raise a dispute.
-8. The company can manage payments, refunds, service quality, policies,
-   and audit history.
-   The application must support multiple branches while protecting
-   branch-specific data. Company administrators need company-wide
-   visibility; branch managers should only operate within their assigned
-   branch.
-2. Goals and non-goals
-   Goals
-- Provide secure role-based access for customers, technicians, branch
-  managers, and administrators.
-- Enforce branch-level data isolation on the backend, not merely in
-  the frontend.
-- Track complaints from submission through resolution and closure.
-- Maintain product, warranty, service-history, and support-lifecycle
-  records.
-- Support appointments, technician assignment, repair work, parts
-  usage, and customer communication.
-- Record important changes in an audit trail.
-- Provide reliable validation, consistent API errors, and meaningful
-  automated tests.
-- Keep the first release understandable and maintainable as a modular
-  monolith.
-  Non-goals for the first release
-- Microservices and distributed infrastructure.
-- Native Android/iOS applications.
-- AI-based diagnosis or predictive maintenance.
-- Complex ERP/accounting integration.
-- Real-time chat and advanced notification orchestration.
-  These can be considered after the core service workflow is stable.
-3. Users, roles, and permissions
-   Role                    Main responsibilities   Data scope
-   ADMIN                 Manage users, branches, All branches
-   policies, products,
-   service configuration,
-   reports, and
-   company-wide operations
+You are an implementation agent, not a greenfield architect. Inspect the
+repositories and backend API before writing code. Do not invent
+endpoints, request fields, response fields, roles, or workflow rules.
+1. Project context
+   Application
+- Product: Consumer Electronics After-Sales CRM
+- Architecture: modular-monolith backend with a separate web frontend
+- Backend: Java 21, Spring Boot 3.5.x, Spring Security, Spring Data
+  JPA, Hibernate
+- Database: MySQL
+- API: REST/JSON
+- Authentication: JWT access token; BCrypt password hashing
+- Frontend: React + TypeScript + Vite
+- Backend local URL: http://localhost:8080
+- Frontend local URL: http://localhost:5173
+- Backend base API prefix: /api
+  Local repository locations
+- Backend: /Users/mac/IdeaProjects/CRM
+- Frontend: /Users/mac/IdeaProjects/crm-frontend
+  Use the existing frontend repository. Do not create a second frontend
+  project.
+  Product vision
+  The application supports a consumer-electronics company operating
+  through multiple service branches. Customers register products and
+  submit service complaints. Branch managers coordinate branch operations
+  and technicians. Technicians receive assignments and perform repair
+  work. Administrators manage the company-wide system.
 
-BRANCH_MANAGER        Manage branch           Assigned branch only
-technicians,
-complaints,
-appointments,
-assignments, branch
-inventory, and service
-reviews
+The frontend must be role-aware, usable, responsive, and consistent.
+Backend authorization is authoritative; frontend route guards are only a
+user-experience layer.
+2. Critical instructions for the coding agent
+1. Inspect before changing. Start by inspecting the frontend tree,
+   package.json, existing routes, components, styles, API utilities,
+   authentication state, and current screens.
+2. Inspect backend controllers, DTOs, security configuration, and
+   Swagger/OpenAPI documentation to establish the actual API contract.
+3. Do not assume that this blueprint's suggested endpoints are
+   implemented. Use exact routes and JSON fields from the backend
+   source or OpenAPI.
+4. Do not rewrite the application from scratch or delete working files
+   without a clear reason.
+5. Preserve existing working login/authentication logic where possible.
+   Fix it rather than replacing it blindly.
+6. Use TypeScript. Avoid any; define API request/response types based
+   on actual backend DTOs.
+7. Keep API calls in a centralized API layer. Do not scatter raw
+   fetch calls throughout page components.
+8. Keep authentication and role checks centralized.
+9. Never put passwords, OTPs, JWTs, or secrets in source code or logs.
+10. Do not store a JWT in an insecure or unnecessarily persistent
+    location. Inspect the current backend token model and existing
+    frontend approach; document the chosen storage trade-off. Do not
+    silently migrate token storage.
+11. Do not trust a branchId, customerId, or technicianId selected
+    in the browser as authorization. The backend must enforce ownership
+    and scope.
+12. Do not add AI/ML functionality, microservices, real-time chat, or
+    unrelated features.
+13. Do not introduce Lombok or change backend code unless explicitly
+    asked.
+14. Work in small, verifiable increments. After each meaningful stage,
+    run the available lint/typecheck/build commands and report the
+    result.
+15. Never claim a feature works unless you have run it or the user has
+    verified it.
+16. If an API contract or business rule is unclear, stop and report the
+    exact ambiguity instead of guessing.
+17. Do not expose database IDs, password hashes, internal entity fields,
+    or backend exception details unnecessarily in the UI.
+18. Do not use mock data as if it were live data. If temporary mock data
+    is required for layout development, label it clearly and remove it
+    before declaring the feature integrated.
+3. Current verified backend capabilities and authorization
+   The following have been implemented and recently tested. Treat them as
+   current known facts, but verify exact DTOs and routes from backend
+   source before integration.
+   Roles
+   Exactly four roles:
+- ADMIN
+- BRANCH_MANAGER
+- TECHNICIAN
+- CUSTOMER
+  Technician account management
+  Recently verified through Postman:
+- Admin can list technicians by branch across branches.
+- A branch manager can list technicians only in their own branch.
+- A manager cannot view another branch's technicians.
+- Admin can create a technician and choose an active branch using
+  branchId.
+- A branch manager can create a technician in their own branch; the
+  server derives the branch from the authenticated manager. The
+  manager's request does not need branchId.
+- A manager cannot update, activate, deactivate, or reassign
+  technician accounts; these requests returned 403.
+- Technician creation returns a generated technician ID and
+  temporary-password-related response. Inspect the response DTO and do
+  not display sensitive credentials longer than the intended one-time
+  workflow.
+  Known controller family includes: - TechnicianController -
+  TechnicianDutyController - TechnicianFeedbackController -
+  TechnicianAssignmentController - TechnicianLocationController -
+  TechnicianComplaintController
 
-TECHNICIAN            View assigned jobs,     Own assignments and
-diagnose, record work,  permitted branch
-request/use parts,      resources
-complete safety checks,
-and submit repair
-results                 
-CUSTOMER              Manage own              Own records only
-profile/products,
-submit complaints, book
-appointments, view
-service history, pay
-eligible charges, and
-raise disputes
-Authorization principles
-- Every protected endpoint must authenticate the caller.
-- Every operation must authorize the requested resource, not just the
-  URL.
-- Never trust a branchId, customerId, technicianId, or owner ID
-  supplied by the client without checking it against the authenticated
-  user.
-- A branch manager's branch must be loaded from the database using the
-  authenticated user's ID.
-- A technician must only access jobs assigned to that technician.
-- A customer must only access their own products, complaints,
-  appointments, payments, and disputes.
-- Reassignment of users or technicians between branches is an
-  administrator-only operation unless a future policy explicitly says
-  otherwise.
-- Return 401 for unauthenticated requests and 403 for
-  authenticated users who lack permission. Use 404 where appropriate
-  to avoid revealing another user's resource.
-- Enforce these rules in service-layer authorization checks and, where
-  useful, Spring Security method security. Frontend route guards are
-  not security controls.
-4. Architecture and package organization
-   Use a modular monolith: one Spring Boot application and one
-   relational database, with clear domain boundaries.
+The technician assignment controller currently exposes these routes
+(verify exact behavior in source): -
+GET /api/technicians/assignments/pending -
+GET /api/technicians/assignments/history -
+POST /api/technicians/assignments/{assignmentId}/accept -
+POST /api/technicians/assignments/{assignmentId}/reject
 
-Suggested package structure (adapt names to the existing codebase rather
-than moving working code unnecessarily):
-com.rahim.crm
-├── config/
-├── Security/
-├── entity/
-├── repository/
-├── common/
-│   ├── dto/
-│   ├── exception/
-│   ├── audit/
-│   └── util/
-├── auth/
-├── user/
-├── branch/
-├── customer/
-├── product/
-├── warranty/
-├── complaint/
-├── appointment/
-├── technician/
-├── repair/
-├── inventory/
-├── payment/
-├── dispute/
-├── notification/
-├── report/
-└── audit/
-Each business module should normally contain its own controller,
-service, repository, entity, and dto packages as needed.
-Layer responsibilities
-- Controller: HTTP routing, request binding, validation trigger,
-  response status. Keep business rules out.
-- DTO: Explicit API input/output models. Do not expose JPA
-  entities directly.
-- Service: Business rules, authorization, transaction boundaries,
-  workflow transitions.
-- Repository: Database queries. Prefer purpose-built queries over
-  loading large collections.
-- Entity: Persistence model and relationships.
-- Security: Authentication, token processing, password policy, and
-  authorization configuration.
-- Common: Shared error response, pagination conventions, audit
-  support, and reusable infrastructure.
-  Engineering conventions
-- Use constructor injection.
-- Use DTOs for all public API boundaries.
-- Use @Transactional on service operations that change multiple
-  related records.
-- Use @Transactional(readOnly = true) for read operations where
-  appropriate.
-- Avoid Lombok if it causes IDE/compiler problems in this project.
-- Avoid exposing lazy JPA relationships in JSON.
-- Use database constraints and unique indexes in addition to
-  application validation.
-- Use pagination for potentially large list endpoints.
-- Use UTC for stored timestamps and a consistent ISO-8601 format in
-  APIs.
-- Use database migrations (Flyway or Liquibase) before production; do
-  not rely on ddl-auto=update for production schema management.
-5. Current implementation status
-   This section distinguishes implemented work from work that still needs
-   verification.
-   Implemented modules
-   Area                    Implemented             Status
-   functionality           
-   Authentication          Registration, login,    Implemented; regression
-   JWT authentication,     tests still required
-   BCrypt password hashing
+The pending and history endpoints were tested using a technician token
+and returned 200 OK with [] when there were no records.
+Branch manager management
+The backend supports manager management, unassigned managers, and branch
+assignment/release workflows. Inspect BranchManagerController,
+BranchManagerService, DTOs, and SecurityConfig before building these
+screens.
 
-Password management     First-login password    Implemented; security
-change and              hardening required
-forgot-password OTP
-flow
+Important business rules: - One enabled manager per branch is the
+intended rule. - An enabled manager with branchId = null is an
+unassigned manager. - A disabled manager is not the same as an
+unassigned manager. - Only Admin can manage manager-to-branch
+assignment. - Do not assume manager transfer semantics; follow the
+service implementation and API responses.
+Complaint and customer portal work
+The backend has complaint and customer-portal functionality. Prior
+project work includes: - Customer profile and portal features -
+Product/repair/complaint views - Complaint creation, status/history,
+reopen/appeal/close operations - Manager complaint queue and
+assignment/review operations - Technician complaint/repair workflow -
+Technician duty and location tracking - Admin reports/dashboard
 
-Admin bootstrap         Initial administrator   Implemented
-provisioning through
-environment
-configuration
+These are project-context indicators, not a guarantee that every listed
+action is currently complete or that routes match suggested names.
+Inspect the actual source and verify the API contract.
+4. First task: frontend reconnaissance
+   Before implementation, produce a concise inventory:
+   Frontend inspection
+- List the current frontend folder structure.
+- Identify entry point, router, layouts, pages, reusable components,
+  styles, and API utilities.
+- Inspect dependencies and available scripts in package.json.
+- Identify existing login flow, token storage, auth context/provider,
+  route guards, and role handling.
+- Identify current build errors, lint errors, and TypeScript errors.
+  Backend inspection
+  Inspect at least: - SecurityConfig - AuthController and auth DTOs -
+  BranchController - BranchManagerController and manager DTOs -
+  TechnicianController and technician DTOs -
+  TechnicianDutyController - TechnicianLocationController -
+  TechnicianAssignmentController - TechnicianComplaintController -
+  ManagerComplaintController - ComplaintController -
+  CustomerPortalController - CustomerController - Any product, repair,
+  feedback, report, or dashboard controllers that exist
 
-Branch management       Create, list, retrieve, Implemented and tested
-update, activate,       through API
-deactivate branches
+Also inspect the global API response/error format and Swagger/OpenAPI
+configuration.
+Reconnaissance output
+Before large changes, report: 1. Existing frontend structure and what
+can be reused. 2. Actual login request/response shape. 3. How the
+backend expects the JWT to be sent. 4. Actual endpoints grouped by role
+and module. 5. Any API gaps or ambiguous contracts. 6. Current
+build/typecheck status. 7. A short, dependency-ordered implementation
+plan.
 
-Branch managers         Create, list by branch, Implemented and tested
-retrieve, update,       through API
-activate/deactivate,
-reassign branch
+Do not start by generating every page at once.
+5. Frontend architecture requirements
+   Use a maintainable structure suited to the existing project. Adapt to
+   existing conventions rather than forcing a new structure.
 
-Technicians             Create with generated   Implemented and tested
-technician ID and       through API
-temporary password,
-list, retrieve, update,
-activate/deactivate,
-reassign                
-Technician login        Technician can log in   Postman login tested
-using the configured
-email/password login
-flow
-Current checkpoint --- branch-level technician authorization
-The latest development task is to enforce the following:
-- Admin can manage technicians in every branch.
-- A branch manager can manage technicians only in the manager's own
-  branch.
-- A branch manager cannot reassign a technician to another branch.
-- Technicians cannot manage technician accounts.
-  An updated TechnicianService was prepared to load the authenticated
-  user from the database using the ID in CustomUserPrincipal, then
-  compare branch ownership. The compile result has not yet been
-  confirmed.
+Suggested organization:
+src/
+app/
+App.tsx
+router.tsx
+providers/
+api/
+http.ts
+auth.api.ts
+branches.api.ts
+managers.api.ts
+technicians.api.ts
+assignments.api.ts
+complaints.api.ts
+customers.api.ts
+products.api.ts
+reports.api.ts
+auth/
+AuthProvider.tsx
+ProtectedRoute.tsx
+rolePermissions.ts
+components/
+layout/
+navigation/
+feedback/
+forms/
+tables/
+status/
+features/
+auth/
+admin/
+branches/
+managers/
+technicians/
+customers/
+complaints/
+assignments/
+repairs/
+reports/
+hooks/
+types/
+utils/
+styles/
+This is a suggestion, not a requirement to restructure a working app.
+API client
+Create or improve one centralized HTTP client that: - Uses a
+configurable base URL, e.g. VITE_API_BASE_URL=http://localhost:8080. -
+Adds Authorization: Bearer <token> to protected requests. - Sets JSON
+headers appropriately. - Handles empty responses and non-JSON responses
+safely. - Handles 401, 403, validation 400, 404, 409, and
+500 consistently. - Does not display raw stack traces or internal
+exception details. - Supports request cancellation where useful. -
+Avoids logging credentials, tokens, OTPs, or personal data.
 
-Before starting new modules:
-1. Run ./mvnw clean compile.
-2. Fix any compile errors.
-3. Update SecurityConfig to permit both ADMIN and BRANCH_MANAGER
-   to reach technician endpoints, only after the service-layer checks
-   are in place.
-4. Keep technician reassignment administrator-only in the service layer
-   (and preferably method-level authorization too).
-5. Test all positive and negative cases in Postman.
-   Important security follow-up
-- Review whether the forgot-password OTP is returned in the API
-  response. It must not be returned in production.
-- Store OTPs securely (prefer a hash), enforce expiry, attempt limits,
-  resend limits, and one-time use.
-- Temporary technician passwords should ultimately be delivered
-  through a controlled email/SMS process, not exposed repeatedly.
-- Review JWT expiry, signing-key management, refresh-token strategy
-  (if needed), logout/revocation requirements, and account
-  disablement.
-- Ensure secrets are provided through environment variables or a
-  secret manager, never committed to Git.
-- Add rate limiting to login and OTP endpoints before production.
-6. Functional requirements and implementation roadmap
-   The sequence below is intentionally dependency-driven. Finish and test
-   one module before starting the next.
-   Phase 0 --- Stabilize the existing foundation
-   Purpose: Make the current authentication and account-management
-   foundation safe to build on.
+Use environment variables for configuration. Add .env.example with
+placeholders only. Never commit a real .env.
+Authentication
+Implement based on actual backend contracts: - Login using the exact
+supported identifier (email/username) and password fields. - Parse the
+actual login response and token field. - Store the token using the
+agreed storage strategy. - Restore authentication state after refresh
+according to that strategy. - Load the authenticated user's role and
+profile from a supported endpoint or login response. - Support logout
+and clear local auth state. - Handle expired/invalid token (401)
+gracefully. - Respect mustChangePassword if the backend returns it;
+users who must change their password should be routed to the
+password-change flow before accessing normal pages. - Do not assume the
+backend has refresh tokens. - Do not put secrets in URL query
+parameters.
+Route protection
+Create: - An authenticated route guard. - Role-based route guards. - A
+not-authorized page. - A not-found page. - A sensible loading state
+while auth is being restored.
 
-Tasks:
-- [ ] Confirm the current project compiles with the intended Java 21
-  runtime.
-- [ ] Confirm the application starts and connects to the crm MySQL
-  database.
-- [ ] Complete branch-level authorization for technician management.
-- [ ] Review branch-manager endpoint permissions and scope all manager
-  operations to their own branch.
-- [ ] Confirm technician first-login password change works end to end.
-- [ ] Confirm disabled users cannot authenticate and disabled accounts
-  cannot use protected APIs.
-- [ ] Review global exception handling and standardize error
-  responses.
-- [ ] Add validation annotations to request DTOs and handle validation
-  errors consistently.
-- [ ] Add pagination conventions for list APIs.
-- [ ] Add baseline unit and integration tests for authentication and
-  authorization.
-- [ ] Document environment variables and safe local setup.
-  Acceptance criteria:
-- Admin can access all branches.
-- A manager can access only their own branch's permitted resources.
-- Cross-branch access is rejected even if the caller changes an ID in
-  Postman.
-- Disabled users cannot access protected resources.
-- No password, OTP, or secret is written to logs or committed to
-  source control.
-  Phase 1 --- Customer management
-  Purpose: Create and manage customer identities and profiles.
+Role-based navigation must not be treated as backend security. A user
+who manually enters a URL must still be blocked by the frontend, and the
+backend must remain authoritative.
+6. Role-based application areas
+   Build navigation and dashboards for the four roles. Show only actions
+   relevant to the current role.
+   ADMIN
+   Admin needs company-wide visibility and management screens for: -
+   Dashboard and reports - Branches - Branch managers, including unassigned
+   manager pool - Technicians across branches - Customers - Product catalog
+   and service configuration where backend APIs exist - Complaints and
+   service operations where backend APIs exist
 
-Features:
-- Customer registration through the public registration flow.
-- Customer profile retrieval and update.
-- Customer activation/deactivation by authorized staff where policy
-  permits.
-- Customer contact details and preferred communication channel.
-- Customer account ownership checks.
-- Optional customer search for authorized branch staff, limited to
-  service-related needs.
-  Possible data:
-- CustomerProfile linked one-to-one to User.
-- Contact preferences and consent records should be modeled separately
-  where appropriate.
-  Possible APIs:
-  Method                  Endpoint                Purpose
-  GET                   /api/customers/me     Current customer's
-  profile
+Admin-specific technician UI: - List technicians by selected branch. -
+Select an active branch when creating a technician. - Show technician ID
+and account status. - Do not offer manager-only branch restrictions to
+Admin. - Update, activate, deactivate, and reassign only if the backend
+exposes and authorizes those operations.
+BRANCH_MANAGER
+Manager operates only within the manager's assigned branch.
 
-  PUT                   /api/customers/me     Update own profile
+Manager screens: - Branch dashboard - Branch complaints and unassigned
+queue - Branch technicians - Technician assignment/offer monitoring -
+Customer/service records within permitted branch scope -
+Duty/availability/location information where supported - Complaint
+progress and service reviews where supported
 
-  GET                   /api/customers/{id}   Authorized staff
-  retrieve customer
-  profile
-  GET                   /api/customers        Admin/staff search with
-  scope and pagination
-  Acceptance criteria: A customer cannot read or update another
-  customer's profile by changing the path ID.
-  Phase 2 --- Product catalog and customer product registration
-  Purpose: Know which physical product is being serviced.
+Manager-specific technician UI: - Fetch only the manager's own branch
+technicians using the actual API. - Create technician without a branch
+selector; the backend derives the manager's branch. - Do not show
+update, activate, deactivate, or reassign actions because these are
+Admin-only. - Handle unassigned manager accounts (no branch) by showing
+a clear "No branch assigned" state and preventing access to branch
+operational screens. Confirm the backend's actual behavior and do not
+invent a branch.
+TECHNICIAN
+Technician screens: - Personal dashboard - Duty start/end controls -
+Location update/status where supported - Pending assignment offers -
+Assignment history - Assigned complaints/jobs - Complaint/repair details
+and progress updates - Diagnosis, notes, repair completion and feedback
+workflows only where backend APIs support them
 
-Features:
-- Admin manages product brands, categories, models, and product
-  specifications.
-- Each physical unit is identified by a serial number or other
-  company-approved unique identifier.
-- Customer registers a purchased product.
-- Validate serial number format and prevent duplicate
-  ownership/registration.
-- Store purchase date, purchase channel, invoice reference, and
-  proof-of-purchase metadata where required.
-- Allow authorized staff to verify or correct product registration.
-- Track product status (active, recalled, retired, etc.) where
-  applicable.
-  Suggested entities:
-- Brand
-- ProductCategory
-- ProductModel
-- RegisteredProduct (physical unit)
-- PurchaseRecord or purchase details on registration
-- ProductDocument metadata, if file uploads are introduced
-  Possible APIs:
-- GET /api/product-models
-- Admin CRUD under /api/admin/product-models
-- POST /api/customer-products
-- GET /api/customer-products/me
-- GET /api/customer-products/{id}
-- PATCH /api/customer-products/{id}/verify
-  Acceptance criteria: A customer can only see their registered
-  products. Serial numbers are unique according to the business rule.
-  Staff verification is auditable.
-  Phase 3 --- Warranty and service eligibility
-  Purpose: Determine whether a requested repair is covered.
+Assignment UX: - Show pending offers from
+GET /api/technicians/assignments/pending. - Allow accept/reject using
+the exact assignment ID and actual endpoints. - Show history from
+GET /api/technicians/assignments/history. - Refresh or invalidate
+relevant data after accept/reject. - Display empty states when no
+pending offers or history exist. - Prevent duplicate submissions while
+an action is in progress. - Show meaningful validation and conflict
+errors.
+CUSTOMER
+Customer screens: - Personal dashboard - Profile - Registered products -
+Complaint creation and tracking - Complaint timeline/history -
+Repair/service history - Appointment features if supported -
+Feedback/rating if supported - Reopen/appeal/close actions only when the
+backend permits them
 
-Features:
-- Warranty policy by product model/category and effective date.
-- Warranty start/end date and coverage type for each registered
-  product.
-- Warranty validation at complaint creation and again before charge
-  estimation/repair.
-- Record warranty verification result and the reason.
-- Support proof-of-purchase review and authorized warranty correction.
-- Support extended warranty only if the business requires it.
-- Define how warranty is calculated when purchase date or invoice is
-  missing.
-  Suggested entities:
-- WarrantyPolicy
-- ProductWarranty
-- WarrantyVerification
-- ServiceEligibility (optional derived record)
-  Acceptance criteria: The system can explain why a repair is
-  considered covered or not covered. A later policy change must not
-  silently rewrite historical decisions.
-  Phase 4 --- Complaint management and lifecycle
-  Purpose: Capture the customer's issue and manage it through
-  resolution.
+Customer UI must never allow a customer to select another customer's ID
+or view another customer's records.
+7. UI and UX requirements
+- Build a professional, clean CRM interface appropriate for desktop
+  and tablet, with usable mobile layouts.
+- Use a consistent design system: spacing, typography, colors,
+  buttons, inputs, tables, cards, dialogs, badges, and status
+  indicators.
+- Provide loading, empty, success, validation-error, permission-error,
+  and server-error states.
+- Use confirmation dialogs for destructive or irreversible actions.
+- Use accessible labels, keyboard navigation, focus states, and
+  semantic HTML.
+- Use tables for management lists with search/filter/pagination only
+  when supported by the backend or safely implemented client-side for
+  small result sets.
+- Avoid fetching huge unpaginated collections if the backend supports
+  pagination.
+- Do not invent status labels. Map actual enum values to
+  human-readable labels and styles.
+- Use date/time formatting consistently and account for the backend's
+  timestamp format.
+- Do not display null, undefined, raw enum codes, or Java
+  exception names to end users.
+- Keep forms validated on the client for usability, but backend
+  validation remains authoritative.
+- Preserve user-entered form data when a request fails where
+  practical.
+8. Implementation order
+   Follow this order. Do not skip ahead to later modules before the
+   foundation works.
+   Stage 0 --- Stabilize frontend foundation
+- [ ] Inspect existing project and baseline scripts.
+- [ ] Confirm frontend starts.
+- [ ] Confirm frontend builds.
+- [ ] Configure API base URL.
+- [ ] Implement/repair centralized API client.
+- [ ] Implement authentication provider and token handling.
+- [ ] Implement logout and expired-token behavior.
+- [ ] Implement role-aware route protection.
+- [ ] Implement app shell, responsive sidebar/header, loading, error,
+  and not-found states.
+  Acceptance criteria - App starts and builds. - Login works against
+  the real backend. - Protected route works after login and refresh. -
+  Invalid/expired token returns user to login cleanly. - A role cannot
+  open another role's frontend route. - Backend remains the final
+  authorization authority.
+  Stage 1 --- Admin and branch manager foundation
+- [ ] Admin dashboard shell.
+- [ ] Branch list and branch detail, if APIs exist.
+- [ ] Branch manager list/create/update/activate/deactivate as
+  supported.
+- [ ] Unassigned manager list and assign/unassign flows as supported.
+- [ ] Display branch assignment status correctly.
+- [ ] Manager branch dashboard shell.
+- [ ] Manager with no assigned branch sees a clear restricted state.
+  Acceptance criteria - Admin sees company-wide branch/manager data. -
+  Manager only sees permitted branch data. - Branch assignment UI follows
+  backend validation and conflicts. - No duplicate manager assignment is
+  silently accepted.
+  Stage 2 --- Technician management
+- [ ] Admin technician list by branch.
+- [ ] Manager technician list for own branch.
+- [ ] Admin technician creation with active branch selection.
+- [ ] Manager technician creation without branch selection.
+- [ ] Technician detail view.
+- [ ] Admin-only edit/activate/deactivate/reassign controls, only if
+  supported.
+- [ ] Clear empty/loading/error states.
+  Acceptance criteria - Admin can view technicians in multiple
+  branches. - Manager cannot browse another branch. - Manager creation
+  always uses the authenticated manager's branch. - Manager UI does not
+  show Admin-only account-management actions. - UI behavior matches the
+  verified backend permissions.
+  Stage 3 --- Technician operations
+- [ ] Duty start/end.
+- [ ] Location update/status.
+- [ ] Pending assignment offers.
+- [ ] Assignment history.
+- [ ] Accept/reject assignment.
+- [ ] Assigned complaint/job list.
+- [ ] Repair/complaint detail and progress actions supported by
+  backend.
+  Acceptance criteria - Technician only sees their own operational
+  data. - Empty pending/history lists render correctly. - Accept/reject
+  actions show the result and refresh data. - Conflicts and expired offers
+  are handled gracefully.
+  Stage 4 --- Customer and complaint experience
+- [ ] Customer dashboard and profile.
+- [ ] Registered products and product details.
+- [ ] Complaint creation.
+- [ ] Complaint list, detail, timeline/history.
+- [ ] Reopen/appeal/close actions according to backend rules.
+- [ ] Repair history.
+- [ ] Feedback/rating where supported.
+  Acceptance criteria - Customer only sees their own records. -
+  Complaint form sends the exact DTO expected by backend. - Status
+  timeline reflects backend data, not locally invented state. - Invalid
+  transitions are shown as clear messages.
+  Stage 5 --- Manager complaint and assignment workflow
+- [ ] Branch complaint queue.
+- [ ] Unassigned complaint queue.
+- [ ] Complaint detail/review.
+- [ ] Assign/reassign technician where supported.
+- [ ] Appointment actions where supported.
+- [ ] Technician progress monitoring.
+- [ ] Branch-scoped customer/technician information.
+  Acceptance criteria - Manager cannot access another branch's
+  complaint. - Only same-branch eligible technicians can be assigned,
+  according to backend rules. - Assignment offer and status are refreshed
+  from backend. - The UI does not claim assignment succeeded until the
+  server confirms it.
+  Stage 6 --- Admin reporting and remaining modules
+- [ ] Admin dashboard metrics from actual report APIs.
+- [ ] Reports and filters supported by backend.
+- [ ] Product catalog/warranty screens only when APIs exist.
+- [ ] Inventory, payment, dispute, notification, audit screens only
+  when their backend modules exist and are ready.
+- [ ] Do not build fake integrations or nonfunctional buttons.
+  Stage 7 --- Final quality pass
+- [ ] Responsive layout and accessibility review.
+- [ ] TypeScript strictness and lint review.
+- [ ] Build and run checks.
+- [ ] Verify all role navigation and direct URL access.
+- [ ] Verify 401/403/400/404/409 error handling.
+- [ ] Verify no secrets or sensitive data in logs or source.
+- [ ] Document setup, environment variables, and implemented pages.
+- [ ] Report known gaps and backend dependencies.
+9. Backend integration checklist
+   For each screen/action: 1. Identify the exact controller mapping. 2.
+   Identify the request DTO and validation constraints. 3. Identify the
+   response DTO or response wrapper. 4. Identify required role and
+   service-layer scope. 5. Identify success and error status codes. 6.
+   Implement typed API function. 7. Implement UI state and form. 8. Test
+   success and failure. 9. Confirm the backend data is reflected in the UI.
 
-Features:
-- Customer submits complaint for one of their registered products.
-- Capture issue category, description, symptoms, preferred contact
-  method, and attachments.
-- Generate a unique complaint/ticket number.
-- Determine service branch using an explicit routing policy (customer
-  location, service coverage, product category, or manual triage).
-- Allow customer to view status and timeline.
-- Allow authorized staff to classify, prioritize, accept, reject with
-  reason, and update complaints.
-- Support reopen requests under defined conditions.
-- Record every status transition with actor, timestamp, and reason.
-- Prevent invalid status transitions.
-  Suggested statuses (finalize before implementation):
+Never infer the API from a suggested endpoint list in a planning
+document. The actual controller and DTO source wins.
+10. Error handling expectations
+    Present user-friendly messages for: - 400: invalid form fields or
+    request - 401: session expired or authentication required - 403:
+    insufficient permission - 404: record not found or unavailable -
+    409: duplicate or conflicting operation - 422: business-rule
+    validation if used by backend - 500: generic server error with a retry
+    suggestion
 
-SUBMITTED → UNDER_REVIEW → ACCEPTED → APPOINTMENT_PENDING → ASSIGNED → IN_DIAGNOSIS → AWAITING_PARTS / AWAITING_CUSTOMER / IN_REPAIR → REPAIR_COMPLETED → CUSTOMER_CONFIRMATION → CLOSED
+If the backend returns a structured field-error map, display the
+relevant message beside the field. Do not show stack traces, SQL
+messages, token data, or raw internal exception details.
+11. Environment and commands
+    Inspect existing scripts first. Do not assume script names without
+    checking package.json.
 
-Additional terminal or exception states may include REJECTED,
-CANCELLED, and REOPENED. Do not implement every status until the
-transition rules are agreed.
+Expected local configuration may look like:
+VITE_API_BASE_URL=http://localhost:8080
+Add only placeholder configuration to .env.example.
 
-Suggested entities:
-- Complaint
-- ComplaintAttachment
-- ComplaintStatusHistory
-- ComplaintComment
-- ComplaintCategory
-  Possible APIs:
-- POST /api/complaints
-- GET /api/complaints/me
-- GET /api/complaints/{id}
-- GET /api/branch/complaints
-- PATCH /api/complaints/{id}/status
-- POST /api/complaints/{id}/comments
-- POST /api/complaints/{id}/reopen
-  Acceptance criteria: Every status change is validated and recorded.
-  Customers cannot change internal workflow states directly. Branch staff
-  cannot access complaints outside their branch.
-  Phase 5 --- Appointment and service-center booking
-  Purpose: Let customers schedule service and help branches manage
-  capacity.
-
-Features:
-- Branch operating hours and holidays.
-- Appointment slot configuration and capacity.
-- Customer books an available slot for a complaint.
-- Reschedule and cancellation rules.
-- Prevent double booking under concurrent requests.
-- Waitlist or alternative-slot suggestion as a later enhancement.
-- Appointment reminders through notification infrastructure.
-  Suggested entities:
-- BranchOperatingHour
-- BranchHoliday
-- AppointmentSlot (or capacity model)
-- Appointment
-- AppointmentHistory
-  Possible APIs:
-- GET /api/branches/{id}/available-slots
-- POST /api/appointments
-- GET /api/appointments/me
-- PATCH /api/appointments/{id}/reschedule
-- PATCH /api/appointments/{id}/cancel
-- Branch-scoped appointment list for managers.
-  Acceptance criteria: Two customers cannot consume the same exclusive
-  slot. Appointment actions are checked against complaint ownership and
-  branch scope.
-  Phase 6 --- Technician assignment and work queue
-  Purpose: Assign the right technician and expose only relevant jobs.
-
-Features:
-- Branch manager assigns an accepted complaint/repair job to an active
-  technician in the same branch.
-- Validate technician skill/category eligibility if skills are
-  configured.
-- Technician sees only their own assigned work.
-- Manager sees work for their branch.
-- Track assignment, reassignment, acceptance, rejection, and
-  completion.
-- Prevent assignment to inactive technicians.
-- Record assignment history.
-  Suggested entities:
-- RepairJob
-- TechnicianSkill (optional)
-- TechnicianAssignment
-- AssignmentHistory
-  Possible APIs:
-- POST /api/repair-jobs/{id}/assign
-- PATCH /api/repair-jobs/{id}/reassign
-- GET /api/technicians/me/jobs
-- GET /api/branch/repair-jobs
-- PATCH /api/repair-jobs/{id}/accept
-  Acceptance criteria: A technician cannot retrieve or update another
-  technician's job. Managers cannot assign work across branches.
-  Phase 7 --- Diagnosis, repair workflow, and service history
-  Purpose: Maintain a trustworthy technical record of each repair.
-
-Features:
-- Technician records diagnosis, fault codes, observations, and
-  recommended action.
-- Record repair start/end and labour time.
-- Record parts used and replaced components.
-- Record repair notes and test results.
-- Require completion checklist before marking a repair complete.
-- Record customer-visible and internal notes separately.
-- Maintain a permanent service history for the registered product.
-- Support repeat complaints and repair warranty policy.
-  Suggested entities:
-- Diagnosis
-- RepairWorkLog
-- RepairAction
-- RepairTestResult
-- ServiceHistory
-- RepairCompletionChecklist
-  Acceptance criteria: A repair cannot be completed without required
-  diagnosis and completion data. Completed service records cannot be
-  silently overwritten; corrections should be auditable.
-  Phase 8 --- Spare parts and inventory
-  Purpose: Track parts availability and prevent inaccurate stock
-  usage.
-
-Features:
-- Admin maintains part catalog and compatibility with product models.
-- Each branch tracks its own stock.
-- Receive stock, adjust stock, transfer stock, reserve stock, and
-  consume stock.
-- Technician requests parts for a repair.
-- Manager approves requests according to policy.
-- Record part serial/batch/lot where needed.
-- Prevent negative inventory and concurrent over-consumption.
-- Record stock movement history.
-  Suggested entities:
-- Part
-- PartCompatibility
-- BranchInventory
-- StockMovement
-- PartRequest
-- PartReservation
-- RepairPartUsage
-- Supplier and PurchaseOrder only if procurement is in scope.
-  Acceptance criteria: Inventory changes are transactional and
-  traceable. A repair cannot consume more stock than is
-  available/reserved. Branch managers cannot modify another branch's
-  stock.
-  Phase 9 --- Service bulletins, repair procedures, and safety
-  Purpose: Make repairs consistent, safe, and aligned with
-  manufacturer guidance.
-
-Features:
-- Admin publishes technical service bulletins.
-- Versioned repair procedures by product model.
-- Technician can view applicable procedures and bulletins.
-- Track acknowledgement of critical bulletins.
-- Safety checklist and hazard reporting.
-- Equipment calibration records if tools require calibration.
-- Quarantine/hold process for unsafe or recalled products.
-  Suggested entities:
-- ServiceBulletin
-- BulletinAcknowledgement
-- RepairProcedure
-- RepairProcedureVersion
-- SafetyChecklist
-- HazardReport
-- Equipment
-- CalibrationRecord
-- ProductQuarantine
-  Acceptance criteria: Critical safety steps cannot be skipped.
-  Historical repairs retain the procedure/bulletin version used at the
-  time.
-  Phase 10 --- Payments, estimates, disputes, and refunds
-  Purpose: Handle customer charges transparently.
-
-Features:
-- Generate repair estimate with labour, parts, tax, and fees.
-- Identify warranty-covered and customer-payable items.
-- Customer approves or rejects estimate.
-- Record payment attempts and payment status.
-- Integrate a payment gateway only after the core payment model is
-  stable.
-- Support refund requests and authorized approval.
-- Customer raises a dispute and attaches evidence.
-- Staff respond and resolve disputes with reasons.
-- Keep payment provider references; never store raw card details.
-  Suggested entities:
-- RepairEstimate
-- EstimateLine
-- CustomerApproval
-- Payment
-- PaymentTransaction
-- Refund
-- Dispute
-- DisputeMessage
-  Acceptance criteria: Financial records are immutable or corrected
-  through reversal/refund records. Payment state is verified server-side,
-  not trusted from frontend redirects.
-  Phase 11 --- Notifications and customer communication
-  Purpose: Keep users informed without exposing sensitive information.
-
-Features:
-- Email/SMS notifications for registration, complaint receipt,
-  appointment, assignment, estimate approval, repair progress,
-  completion, and dispute updates.
-- Notification templates and delivery status.
-- Retry failed delivery.
-- User communication preferences and consent.
-- In-app notification inbox as a later enhancement.
-  Suggested entities:
-- Notification
-- NotificationTemplate
-- NotificationPreference
-- ConsentRecord
-  Acceptance criteria: Notification failure does not roll back a
-  completed business transaction. Sensitive data and passwords/OTPs are
-  never included in messages or logs.
-  Phase 12 --- Reports, dashboards, and audit
-  Purpose: Give each role the information it is allowed to see.
-
-Admin dashboard:
-- Complaint volume and resolution time by branch.
-- Warranty vs non-warranty service.
-- Technician workload and productivity.
-- Repeat repair rate.
-- Parts usage and stock alerts.
-- Customer satisfaction and dispute trends.
-  Branch manager dashboard:
-- Open complaints in own branch.
-- Appointment schedule.
-- Technician workload.
-- Pending assignments and parts requests.
-- Overdue repairs and branch stock alerts.
-  Technician dashboard:
-- Own assigned jobs.
-- Today's appointments/jobs.
-- Pending diagnosis, parts, and completion tasks.
-  Customer dashboard:
-- Registered products.
-- Active complaints and status timeline.
-- Upcoming appointments.
-- Estimates, payments, and service history.
-  Audit requirements:
-- Record actor, action, entity type/ID, timestamp, and relevant
-  before/after values.
-- Do not log passwords, tokens, OTPs, or payment secrets.
-- Restrict audit-log access.
-- Make audit events tamper-resistant as far as the deployment
-  architecture permits.
-  Suggested entities:
-- AuditEvent
-- DashboardSnapshot only if later performance needs justify it.
-  Acceptance criteria: Every role sees only its authorized data.
-  Important administrative and workflow actions have audit events.
-  Phase 13 --- Production readiness and deployment
-  Features:
-- Automated unit, repository, service, controller, and security tests.
-- Integration tests against a MySQL-compatible test environment.
-- API documentation (OpenAPI/Swagger).
-- Database migrations and backup/restore procedure.
-- Structured logs with correlation/request IDs.
-- Health and readiness endpoints.
-- Secure CORS configuration for the actual frontend origin.
-- HTTPS and secure deployment secrets.
-- Rate limiting and abuse protection.
-- File upload size/type validation and malware scanning if attachments
-  are enabled.
-- Monitoring, error reporting, and database performance review.
-- CI pipeline for build and tests.
-- Deployment and rollback documentation.
-  Acceptance criteria: A clean environment can be provisioned from
-  documented steps. Migrations run predictably. Critical workflows pass
-  automated tests before release.
-7. Core domain model --- initial conceptual map
-   This is a planning model, not a final database schema. Confirm
-   cardinalities, deletion rules, and constraints before creating each
-   module.
-   User
-   ├── belongs to Branch (optional for some roles)
-   ├── has Role
-   ├── may have CustomerProfile
-   └── may have TechnicianProfile
-
-Branch
-├── has BranchManagers (Users with BRANCH_MANAGER role)
-├── has Technicians (Users with TECHNICIAN role)
-├── has Appointments
-├── has RepairJobs
-└── has Inventory
-
-CustomerProfile
-└── owns RegisteredProducts
-
-ProductModel
-├── has WarrantyPolicy
-├── has RepairProcedures
-├── has CompatibleParts
-└── may have ServiceBulletins
-
-RegisteredProduct
-├── belongs to CustomerProfile
-├── references ProductModel
-├── has ProductWarranty
-├── has Complaints
-└── has ServiceHistory
-
-Complaint
-├── belongs to RegisteredProduct / Customer
-├── is routed to Branch
-├── has StatusHistory and Comments
-├── may have Appointment
-└── may create RepairJob
-
-RepairJob
-├── belongs to Branch
-├── references Complaint
-├── has TechnicianAssignment
-├── has Diagnosis and WorkLogs
-├── has PartRequests / PartUsage
-├── has Estimate
-└── produces ServiceHistory
-
-RepairEstimate
-├── has EstimateLines
-├── has CustomerApproval
-└── may have Payments
-
-Dispute
-├── belongs to Customer and related service/transaction
-└── has messages and resolution history
-Data integrity rules to decide explicitly
-- User email and username uniqueness and case-sensitivity.
-- Technician ID uniqueness and generation strategy.
-- Branch code uniqueness.
-- Product serial-number uniqueness and whether serial numbers can ever
-  be reused.
-- Whether one registered product can have multiple warranty records
-  over time.
-- Whether a complaint can have multiple appointments or repair jobs.
-- Whether a repair can be reopened after closure.
-- Whether stock is reserved at assignment/request time or consumed
-  only when used.
-- How cancelled appointments release capacity.
-- How refunds and payment reversals are represented.
-- Whether customer accounts can be merged.
-8. API design standards
-   Use consistent REST conventions.
-   Request/response rules
-- Request DTOs use validation annotations such as @NotBlank,
-  @Email, @Size, and custom validators.
-- Responses use explicit response DTOs.
-- Use correct HTTP statuses: 200, 201, 204, 400, 401, 403,
-  404, 409, and 422 where the API convention requires it.
-- Return a consistent error structure, for example:
-  {
-  "timestamp": "2026-11-22T03:00:00Z",
-  "status": 400,
-  "error": "Bad Request",
-  "message": ["Email must be valid"],
-  "path": "/api/example"
-  }
-- Use 409 Conflict for duplicate unique values or conflicting state
-  changes.
-- Use pagination for list endpoints: page, size, and an
-  allowlisted sort.
-- Never return entity internals, password hashes, OTPs, or
-  security-sensitive fields.
-- Avoid accepting role names in public registration requests.
-- Avoid accepting ownership or branch assignment from the client where
-  the server can derive it from the authenticated user.
-  API versioning
-  For the first release, /api/... is acceptable. Introduce /api/v1/...
-  before external consumers depend on the API, or establish a documented
-  compatibility policy.
-9. Security checklist
-- [ ] BCrypt password hashing with an appropriate work factor.
-- [ ] Strong, externalized JWT signing secret/key and explicit token
-  expiry.
-- [ ] Validate signature, expiry, issuer/audience if configured, and
-  token structure.
-- [ ] Load account state from the database or otherwise ensure
-  disablement/revocation takes effect.
-- [ ] Enforce first-login password change where required.
-- [ ] OTP expiry, hashed storage, one-time use, attempt limit, and
-  resend limit.
-- [ ] Login and OTP rate limiting.
-- [ ] No default or hard-coded production admin credentials.
-- [ ] No secrets committed to Git.
-- [ ] CORS restricted to trusted frontend origins.
-- [ ] CSRF decision documented according to the chosen token storage
-  approach.
-- [ ] HTTPS in deployed environments.
-- [ ] File upload validation and access control.
-- [ ] SQL injection prevention through parameterized repository
-  queries.
-- [ ] Prevent mass assignment by using request DTOs.
-- [ ] Branch, customer, and technician ownership checks in service
-  methods.
-- [ ] Audit privileged operations.
-- [ ] Do not expose stack traces or internal exception details to
-  clients.
-10. Testing strategy
-    Testing is part of each phase, not a final activity.
-    Unit tests
-- Service business rules and state transitions.
-- Authorization helper methods.
-- Password/OTP policy.
-- Warranty calculations.
-- Appointment availability and capacity rules.
-- Inventory reservation and stock calculations.
-  Integration tests
-- Repository queries against MySQL-compatible test infrastructure.
-- Transaction rollback when a multi-step operation fails.
-- Authentication and authorization filter chain.
-- DTO validation and exception response.
-- Concurrent booking and stock deduction scenarios.
-  Essential authorization test matrix
-  Caller           Target resource                         Expected
-  Admin            Any branch's technician                 Allow
-  Branch manager   Technician in own branch                Allow
-  Branch manager   Technician in another branch            Deny
-  Branch manager   Reassign technician to another branch   Deny
-  Technician       Manage another technician               Deny
-  Customer         Another customer's complaint/product    Deny
-  Technician       Another technician's repair job         Deny
-  Branch manager   Complaint in another branch             Deny
-
-For every module, test both allowed and denied cases. A successful
-request alone is not sufficient evidence of correct authorization.
-11. Suggested development workflow
-    Use this cycle for every feature:
-1. Agree on the business rule and acceptance criteria.
-2. Inspect the existing project tree and related files.
-3. Design the entity/relationship changes.
-4. Create or update DTOs.
-5. Add repository methods.
-6. Implement service logic and authorization.
-7. Add controller endpoints.
-8. Add exception and validation handling.
-9. Compile and run the application.
-10. Test success, invalid input, unauthorized access, and edge cases in
-    Postman.
-11. Add automated tests.
-12. Update this roadmap and API notes.
-13. Commit the working feature to Git.
-    Git workflow
-- Keep main in a working state.
-- Create a feature branch for each meaningful feature.
-- Use small, descriptive commits.
-- Review the diff before committing.
-- Do not commit .env, credentials, JWT secrets, database passwords,
-  or real customer data.
-  Example:
-  git switch main
-  git pull
-  git switch -c feature/technician-branch-authorization
-  ./mvnw clean compile
-  git status
-  git diff
-  git add .
-  git commit -m "feat: enforce technician branch authorization"
+Common commands may include:
+npm install
+npm run dev
+npm run build
+npm run lint
+Run only scripts that actually exist in the project's package.json.
 12. Definition of done
-    A feature is not complete just because its endpoint returns 200 OK.
+    A frontend feature is done only when: - It uses the real backend API
+    contract. - It has typed request and response models. - It has loading,
+    empty, success, and error states. - It respects role-aware navigation. -
+    It does not rely on frontend-only authorization. - It handles backend
+    validation and conflict responses. - It works at desktop and mobile
+    widths. - It passes the available lint/typecheck/build checks. - It has
+    been tested against the running backend or its unavailability is clearly
+    reported. - No fake success state or misleading mock data remains. -
+    Documentation is updated.
+13. Required working style and progress reports
+    Work incrementally and report after each stage.
 
-A feature is complete when:
-- Business rules are documented.
-- DTO validation is implemented.
-- Service logic is correct and transactional where necessary.
-- Authentication and resource-level authorization are enforced.
-- Positive and negative Postman tests pass.
-- Automated tests cover critical behavior.
-- API responses and error cases are consistent.
-- No sensitive data is exposed.
-- Database constraints support the business rules.
-- The code compiles and the application starts.
-- Documentation and this roadmap are updated.
-13. Immediate next actions
-    Work in this exact order:
-1. Compile the updated TechnicianService.java.
-   ./mvnw clean compile
-2. If compilation succeeds, update SecurityConfig so
-   /api/technicians/** allows ADMIN and BRANCH_MANAGER. Keep the
-   service-layer branch checks and administrator-only reassignment
-   check.
-3. Test with Postman:
-    - Admin accesses technicians in branch 1 and branch 2.
-    - Branch 1 manager lists and manages branch 1 technicians.
-    - Branch 1 manager attempts to access a branch 2 technician and is
-      denied.
-    - Branch 1 manager attempts technician reassignment and is denied.
-    - Technician cannot manage technician accounts.
-4. Review and secure the branch-manager endpoints with the same
-   database-backed branch scoping.
-5. Once the authorization foundation is stable, begin Customer
-   Management.
-14. Project status tracker
-    Update this table as development progresses.
-    Module                              Status
-    Authentication and JWT              Implemented; hardening/tests
-    pending
+For every stage, provide: 1. Files inspected. 2. Files created or
+changed. 3. What was implemented. 4. Exact commands run. 5. Actual
+command results. 6. Manual test steps and results. 7. Remaining issues
+or backend dependencies. 8. The next smallest task.
 
-Password and OTP management         Implemented; hardening pending
+Do not make a large batch of speculative changes. Start with
+reconnaissance and Stage 0. Wait for confirmation if a business rule or
+API contract is unclear.
+14. Immediate instruction
+    Begin now with Stage 0 reconnaissance.
 
-Admin bootstrap                     Implemented
-
-Branch management                   Implemented; regression tests
-pending
-
-Branch manager management           Implemented; scope/security review
-pending
-
-Technician management               Implemented; branch authorization
-verification pending
-
-Customer management                 Not started
-
-Product catalog                     Not started
-
-Customer product registration       Not started
-
-Warranty                            Not started
-
-Complaint lifecycle                 Not started
-
-Appointments                        Not started
-
-Technician assignment / repair jobs Not started
-
-Diagnosis and repair work logs      Not started
-
-Inventory and spare parts           Not started
-
-Service bulletins and procedures    Not started
-
-Safety and calibration              Not started
-
-Estimates and payments              Not started
-
-Disputes and refunds                Not started
-
-Notifications                       Not started
-
-Dashboards and reports              Not started
-
-Audit trail                         Foundation/review pending
-
-Automated test suite                In progress / needs expansion
-Deployment and monitoring           Not started
-Important: This document is the implementation plan. It is not a
-claim that every listed feature already exists. Mark a feature complete
-only after its acceptance criteria and tests pas
+First inspect the existing frontend repository and backend
+controller/DTO/security source. Do not start building screens until you
+have documented the real API contract and current frontend state. Then
+propose the smallest safe implementation step and execute it.

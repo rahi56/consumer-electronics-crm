@@ -8,6 +8,8 @@ import com.rahim.crm.complaint.dto.ComplaintRequest;
 import com.rahim.crm.complaint.dto.ComplaintResponse;
 import com.rahim.crm.complaint.service.ComplaintService;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -20,6 +22,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/customer-portal/complaints")
 @PreAuthorize("hasRole('CUSTOMER')")
+@Tag(name = "Customer Complaints", description = "Customer complaint submission, tracking, reopen, appeal, and closure")
 public class ComplaintController {
 
     private final ComplaintService complaintService;
@@ -74,6 +77,18 @@ public class ComplaintController {
                 principal.getId(),
                 complaintId,
                 request
+        );
+    }
+
+    // Confirm resolution and close a resolved complaint
+    @PostMapping("/{complaintId}/close")
+    public ComplaintResponse closeComplaint(
+            @AuthenticationPrincipal CustomUserPrincipal principal,
+            @PathVariable Long complaintId
+    ) {
+        return complaintService.closeCustomerComplaint(
+                principal.getId(),
+                complaintId
         );
     }
 

@@ -3,7 +3,6 @@ package com.rahim.crm.technician.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 
 public class TechnicianRequest {
 
@@ -23,10 +22,9 @@ public class TechnicianRequest {
     private String state;
     private String zip;
 
-    @NotNull(message = "Branch ID is required.")
+    // Optional: ADMIN provides branchId.
+    // BRANCH_MANAGER automatically uses their own branch.
     private Long branchId;
-
-    // Getters and setters
 
     public String getName() {
         return name;

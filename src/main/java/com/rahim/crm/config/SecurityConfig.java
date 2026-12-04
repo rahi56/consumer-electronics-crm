@@ -8,11 +8,11 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.rahim.crm.Security.CustomUserDetailsService;
 import com.rahim.crm.Security.JwtAuthenticationFilter;
 import com.rahim.crm.Security.FirstLoginPasswordChangeFilter;
-
 import com.rahim.crm.dto.ErrorResponse;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -30,6 +31,12 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.Arrays;
+import java.util.List;
 
 @Configuration
 @EnableMethodSecurity
@@ -73,33 +80,65 @@ public class SecurityConfig {
         return configuration.getAuthenticationManager();
     }
 
+    @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000}")
+    private String allowedOrigins;
+
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+
+        CorsConfiguration config = new CorsConfiguration();
+
+        config.setAllowedOrigins(Arrays.asList(allowedOrigins.split(",")));
+        config.setAllowedMethods(
+                List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(
+                List.of("Authorization", "Content-Type"));
+        config.setAllowCredentials(true);
+
+        UrlBasedCorsConfigurationSource source =
+                new UrlBasedCorsConfigurationSource();
+
+        source.registerCorsConfiguration("/**", config);
+
+        return source;
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http)
             throws Exception {
 
         http
+                .cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf.disable())
 
                 .exceptionHandling(exception -> exception
 
                         .authenticationEntryPoint((request, response, authException) -> {
+
                             ErrorResponse body = new ErrorResponse(
                                     HttpStatus.UNAUTHORIZED.value(),
                                     "Unauthorized",
                                     "Authentication is required to access this resource.",
                                     request.getRequestURI());
 
-                            writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, body);
+                            writeJson(
+                                    response,
+                                    HttpServletResponse.SC_UNAUTHORIZED,
+                                    body);
                         })
 
                         .accessDeniedHandler((request, response, accessDeniedException) -> {
+
                             ErrorResponse body = new ErrorResponse(
                                     HttpStatus.FORBIDDEN.value(),
                                     "Forbidden",
                                     "You do not have permission to access this resource.",
                                     request.getRequestURI());
 
-                            writeJson(response, HttpServletResponse.SC_FORBIDDEN, body);
+                            writeJson(
+                                    response,
+                                    HttpServletResponse.SC_FORBIDDEN,
+                                    body);
                         }))
 
                 .authorizeHttpRequests(auth -> auth
@@ -107,10 +146,12 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/register",
-                                "/api/auth/login")
+                                "/api/auth/login",
+                                "/api/auth/forgot-password",
+                                "/api/auth/verify-otp",
+                                "/api/auth/reset-password")
                         .permitAll()
 
-                        // Authenticated users can change their password.
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/change-password")
@@ -124,13 +165,41 @@ public class SecurityConfig {
                                 "/api/test/roles/admin")
                         .hasRole("ADMIN")
 
+                        // Technician operational endpoints
+                        .requestMatchers(
+                                "/api/technicians/duty/**",
+                                "/api/technicians/location/**",
+                                "/api/technicians/assignments/**",
+                                "/api/technicians/complaints/**",
+                                "/api/technicians/*/feedback")
+                        .authenticated()
+
+                        // ADMIN and BRANCH_MANAGER can create technicians.
+                        // TechnicianService enforces branch ownership.
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/technicians")
+                        .hasAnyRole("ADMIN", "BRANCH_MANAGER")
+
+                        // ADMIN and BRANCH_MANAGER can view technicians.
+                        // TechnicianService enforces branch ownership.
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/technicians/branch/**",
+                                "/api/technicians/*")
+                        .hasAnyRole("ADMIN", "BRANCH_MANAGER")
+
+                        // All other technician account management is ADMIN-only.
                         .requestMatchers("/api/technicians/**")
                         .hasRole("ADMIN")
+
                         .requestMatchers(
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
-                                "/v3/api-docs/**"
-                        ).permitAll()
+                                "/v3/api-docs/**",
+                                "/actuator/health",
+                                "/actuator/info")
+                        .permitAll()
 
                         .anyRequest().authenticated())
 

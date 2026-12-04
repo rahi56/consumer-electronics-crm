@@ -1,7 +1,10 @@
 
 package com.rahim.crm.customer.service;
 
+import com.rahim.crm.complaint.dto.RepairRecordResponse;
+import com.rahim.crm.complaint.repository.RepairRecordRepository;
 import com.rahim.crm.customer.dto.CustomerResponse;
+import com.rahim.crm.customer.dto.RegisterProductRequest;
 import com.rahim.crm.customer.dto.RegisteredProductResponse;
 import com.rahim.crm.customer.entity.Customer;
 import com.rahim.crm.customer.repository.CustomerRepository;
@@ -20,14 +23,16 @@ public class CustomerPortalService {
 
     private final CustomerRepository customerRepository;
     private final RegisteredProductRepository registeredProductRepository;
-
+    private final RepairRecordRepository repairRecordRepository;
 
     public CustomerPortalService(
             CustomerRepository customerRepository,
-            RegisteredProductRepository registeredProductRepository) {
+            RegisteredProductRepository registeredProductRepository,
+            RepairRecordRepository repairRecordRepository) {
 
         this.customerRepository = customerRepository;
         this.registeredProductRepository = registeredProductRepository;
+        this.repairRecordRepository = repairRecordRepository;
     }
 
     @Transactional(readOnly = true)
@@ -117,34 +122,81 @@ public class CustomerPortalService {
                 registeredProductRepository.findByCustomer_User_Id(userId);
 
         return products.stream()
-                .map(product -> {
-
-                    String warrantyStatus;
-
-                    if (product.getWarrantyExpiryDate() == null) {
-                        warrantyStatus = "NOT_AVAILABLE";
-                    } else if (!product.getWarrantyExpiryDate()
-                            .isBefore(LocalDate.now())) {
-                        warrantyStatus = "ACTIVE";
-                    } else {
-                        warrantyStatus = "EXPIRED";
-                    }
-
-                    return new RegisteredProductResponse(
-                            product.getId(),
-                            product.getSerialNumber(),
-                            product.getProductName(),
-                            product.getModel(),
-                            product.getPurchaseDate(),
-                            product.getWarrantyExpiryDate(),
-                            warrantyStatus,
-                            product.getCreatedAt()
-                    );
-                })
+                .map(this::mapToProductResponse)
                 .toList();
     }
 
+    @Transactional
+    public RegisteredProductResponse registerProduct(
+            Long userId,
+            RegisterProductRequest request) {
 
+        Customer customer = customerRepository.findByUser_Id(userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Customer profile not found"
+                ));
 
+        String serialNumber = request.getSerialNumber().trim();
+        if (registeredProductRepository.existsBySerialNumber(serialNumber)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "A product with this serial number is already registered"
+            );
+        }
+
+        RegisteredProduct product = new RegisteredProduct();
+        product.setCustomer(customer);
+        product.setSerialNumber(serialNumber);
+        product.setProductName(request.getProductName().trim());
+        product.setModel(request.getModel().trim());
+        product.setPurchaseDate(request.getPurchaseDate());
+        product.setWarrantyExpiryDate(request.getWarrantyExpiryDate());
+
+        return mapToProductResponse(registeredProductRepository.save(product));
+    }
+
+    @Transactional(readOnly = true)
+    public List<RepairRecordResponse> getMyRepairHistory(Long userId) {
+        return repairRecordRepository
+                .findAllByComplaint_Customer_User_IdOrderByServiceDateDesc(userId)
+                .stream()
+                .map(record -> new RepairRecordResponse(
+                        record.getId(),
+                        record.getComplaint().getId(),
+                        record.getComplaint().getComplaintNumber(),
+                        record.getTechnician().getId(),
+                        record.getTechnician().getName(),
+                        record.getDiagnosis(),
+                        record.getPartsUsed(),
+                        record.getRepairNotes(),
+                        record.isWarrantyCovered(),
+                        record.getServiceDate()
+                ))
+                .toList();
+    }
+
+    private RegisteredProductResponse mapToProductResponse(RegisteredProduct product) {
+        String warrantyStatus;
+
+        if (product.getWarrantyExpiryDate() == null) {
+            warrantyStatus = "NOT_AVAILABLE";
+        } else if (!product.getWarrantyExpiryDate().isBefore(LocalDate.now())) {
+            warrantyStatus = "ACTIVE";
+        } else {
+            warrantyStatus = "EXPIRED";
+        }
+
+        return new RegisteredProductResponse(
+                product.getId(),
+                product.getSerialNumber(),
+                product.getProductName(),
+                product.getModel(),
+                product.getPurchaseDate(),
+                product.getWarrantyExpiryDate(),
+                warrantyStatus,
+                product.getCreatedAt()
+        );
+    }
 
 }

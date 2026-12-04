@@ -4,6 +4,8 @@ package com.rahim.crm.auth;
 import com.rahim.crm.dto.*;
 import com.rahim.crm.Security.JwtService;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpHeaders;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/auth")
+@Tag(name = "Authentication", description = "Registration, login, password management, OTP reset, and logout")
 public class AuthController {
 
     private final AuthService authService;

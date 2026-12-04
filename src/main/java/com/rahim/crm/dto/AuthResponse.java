@@ -5,6 +5,7 @@ public class AuthResponse {
 
     private String token;
     private String tokenType;
+    private String role;
     private boolean mustChangePassword;
 
     public AuthResponse() {
@@ -13,10 +14,12 @@ public class AuthResponse {
     public AuthResponse(
             String token,
             String tokenType,
+            String role,
             boolean mustChangePassword
     ) {
         this.token = token;
         this.tokenType = tokenType;
+        this.role = role;
         this.mustChangePassword = mustChangePassword;
     }
 
@@ -34,6 +37,14 @@ public class AuthResponse {
 
     public void setTokenType(String tokenType) {
         this.tokenType = tokenType;
+    }
+
+    public String getRole() {
+        return role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
     }
 
     public boolean isMustChangePassword() {

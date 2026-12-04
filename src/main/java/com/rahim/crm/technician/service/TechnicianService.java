@@ -48,13 +48,47 @@ public class TechnicianService {
 
     // =====================================================
     // CREATE TECHNICIAN
-    // ADMIN: Any active branch
-    // BRANCH_MANAGER: Own branch only
+    // ADMIN: Any active branch, selected by branchId.
+    // BRANCH_MANAGER: Own branch only.
     // =====================================================
 
     @Transactional
     public TechnicianCreateResponse createTechnician(
             TechnicianRequest request) {
+
+        User currentUser = getCurrentUser();
+
+        Branch branch;
+
+        if (currentUser.getRole() == Role.ADMIN) {
+
+            if (request.getBranchId() == null) {
+                throw new IllegalArgumentException(
+                        "Branch ID is required for ADMIN.");
+            }
+
+            branch = branchRepository.findById(request.getBranchId())
+                    .orElseThrow(() ->
+                            new IllegalArgumentException("Branch not found."));
+
+        } else if (currentUser.getRole() == Role.BRANCH_MANAGER) {
+
+            branch = currentUser.getBranch();
+
+            if (branch == null) {
+                throw new AccessDeniedException(
+                        "You are not assigned to any branch.");
+            }
+
+        } else {
+            throw new AccessDeniedException(
+                    "Only ADMIN or BRANCH_MANAGER can create technicians.");
+        }
+
+        if (!branch.isActive()) {
+            throw new IllegalArgumentException(
+                    "Cannot assign technician to an inactive branch.");
+        }
 
         if (technicianRepository.existsByUsernameIgnoreCase(
                 request.getUsername())) {
@@ -66,19 +100,6 @@ public class TechnicianService {
                 request.getEmail())) {
             throw new IllegalArgumentException(
                     "Email already exists.");
-        }
-
-        Branch branch = branchRepository.findById(
-                request.getBranchId()
-        ).orElseThrow(() ->
-                new IllegalArgumentException("Branch not found.")
-        );
-
-        ensureCanAccessBranch(branch);
-
-        if (!branch.isActive()) {
-            throw new IllegalArgumentException(
-                    "Cannot assign technician to an inactive branch.");
         }
 
         String temporaryPassword = generateTemporaryPassword();
@@ -133,8 +154,7 @@ public class TechnicianService {
 
         Branch branch = branchRepository.findById(branchId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException("Branch not found.")
-                );
+                        new IllegalArgumentException("Branch not found."));
 
         ensureCanAccessBranch(branch);
 
@@ -255,8 +275,7 @@ public class TechnicianService {
 
         Branch newBranch = branchRepository.findById(newBranchId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException("New branch not found.")
-                );
+                        new IllegalArgumentException("New branch not found."));
 
         if (!newBranch.isActive()) {
             throw new IllegalArgumentException(
@@ -274,8 +293,6 @@ public class TechnicianService {
     // AUTHORIZATION HELPERS
     // =====================================================
 
-    // Retrieve the currently authenticated user from database.
-
     private User getCurrentUser() {
 
         Authentication authentication =
@@ -292,12 +309,8 @@ public class TechnicianService {
         return userRepository.findById(principal.getId())
                 .orElseThrow(() ->
                         new AccessDeniedException(
-                                "User account no longer exists.")
-                );
+                                "User account no longer exists."));
     }
-
-    // ADMIN can access every branch.
-    // BRANCH_MANAGER can access only their own branch.
 
     private void ensureCanAccessBranch(Branch targetBranch) {
 
@@ -325,8 +338,6 @@ public class TechnicianService {
                 "You do not have permission to access this branch.");
     }
 
-    // Verify technician role and branch ownership.
-
     private void ensureCanManageTechnician(User technician) {
 
         if (technician.getRole() != Role.TECHNICIAN) {
@@ -337,15 +348,12 @@ public class TechnicianService {
         ensureCanAccessBranch(technician.getBranch());
     }
 
-    // Retrieve a user and ensure the requested user is a technician.
-
     private User findTechnician(Long technicianId) {
 
         User technician = technicianRepository.findById(technicianId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
-                                "Technician not found.")
-                );
+                                "Technician not found."));
 
         if (technician.getRole() != Role.TECHNICIAN) {
             throw new IllegalArgumentException(

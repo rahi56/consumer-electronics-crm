@@ -12,4 +12,6 @@ public interface RegisteredProductRepository
         extends JpaRepository<RegisteredProduct, Long> {
 
     List<RegisteredProduct> findByCustomer_User_Id(Long userId);
+
+    boolean existsBySerialNumber(String serialNumber);
 }

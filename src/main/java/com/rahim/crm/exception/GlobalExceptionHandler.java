@@ -4,6 +4,8 @@ import com.rahim.crm.dto.ErrorResponse;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -29,6 +31,8 @@ import java.util.Map;
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // ── 400 Bad Request ───────────────────────────────────────────────────────
 
@@ -69,6 +73,18 @@ public class GlobalExceptionHandler {
             HttpServletRequest request) {
 
         return buildResponse(HttpStatus.BAD_REQUEST, "Bad Request",
+                ex.getMessage(), request);
+    }
+
+    /**
+     * Business-state conflicts (e.g. already on duty, active complaint, expired offer).
+     */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalState(
+            IllegalStateException ex,
+            HttpServletRequest request) {
+
+        return buildResponse(HttpStatus.CONFLICT, "Conflict",
                 ex.getMessage(), request);
     }
 
@@ -181,8 +197,7 @@ public class GlobalExceptionHandler {
             Exception ex,
             HttpServletRequest request) {
 
-        // Log the real cause here if you have a logger:
-        // log.error("Unhandled exception at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
+        log.error("Unhandled exception at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
 
         return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Internal Server Error",

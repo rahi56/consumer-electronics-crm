@@ -6,6 +6,8 @@ import com.rahim.crm.branch.dto.BranchResponse;
 import com.rahim.crm.branch.service.BranchService;
 import com.rahim.crm.dto.ApiResponse;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -16,6 +18,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/branches")
+@Tag(name = "Branches", description = "Admin branch CRUD and activation management")
 public class BranchController {
 
     private final BranchService branchService;

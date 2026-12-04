@@ -4,7 +4,14 @@ package com.rahim.crm.complaint.repository;
 import com.rahim.crm.complaint.entity.Complaint;
 import com.rahim.crm.complaint.entity.ComplaintStatus;
 
+import jakarta.persistence.LockModeType;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -27,8 +34,48 @@ public interface ComplaintRepository
 
     List<Complaint> findByStatus(ComplaintStatus status);
 
-    // Find complaints assigned to a particular branch manager
+    // Find complaints assigned to a particular branch manager.
     List<Complaint> findByAssignedManager_IdOrderByCreatedAtDesc(
             Long managerId
     );
+
+    // Paginated complaints assigned to a particular branch manager.
+    Page<Complaint> findByAssignedManager_IdOrderByCreatedAtDesc(
+            Long managerId,
+            Pageable pageable
+    );
+
+    // Paginated complaints assigned to a particular technician.
+    Page<Complaint> findByAssignedTechnician_IdOrderByCreatedAtDesc(
+            Long technicianId,
+            Pageable pageable
+    );
+
+    // Find complaints assigned to a manager but without a technician.
+    List<Complaint> findByAssignedManager_IdAndAssignedTechnicianIsNullOrderByCreatedAtDesc(
+            Long managerId
+    );
+
+    // Paginated unassigned complaints for a branch manager.
+    Page<Complaint> findByAssignedManager_IdAndAssignedTechnicianIsNullOrderByCreatedAtDesc(
+            Long managerId,
+            Pageable pageable
+    );
+
+    // Lock a complaint while processing its assignment.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Complaint c WHERE c.id = :complaintId")
+    Optional<Complaint> findByIdForUpdate(
+            @Param("complaintId") Long complaintId
+    );
+
+    // Check whether a technician has another active complaint.
+    boolean existsByAssignedTechnician_IdAndStatusNotIn(
+            Long technicianId,
+            List<ComplaintStatus> excludedStatuses
+    );
+
+    long countByStatus(ComplaintStatus status);
+
+    long countByAssignedTechnicianIsNull();
 }

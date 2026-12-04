@@ -11,6 +11,7 @@ import com.rahim.crm.Security.JwtService;
 import com.rahim.crm.customer.entity.Customer;
 import com.rahim.crm.customer.repository.CustomerRepository;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -36,6 +37,9 @@ public class AuthService {
     private final PasswordResetOtpRepository otpRepository;
 
     private final SecureRandom secureRandom = new SecureRandom();
+
+    @Value("${app.auth.expose-otp-in-response:true}")
+    private boolean exposeOtpInResponse;
 
     public AuthService(
             UserRepository userRepository,
@@ -182,6 +186,7 @@ public class AuthService {
         return new AuthResponse(
                 token,
                 "Bearer",
+                user.getRole().name(),
                 user.isMustChangePassword()
         );
     }
@@ -254,7 +259,7 @@ public class AuthService {
 
         return new ForgotPasswordResponse(
                 "OTP generated successfully. Valid for 5 minutes.",
-                otp
+                exposeOtpInResponse ? otp : null
         );
     }
 

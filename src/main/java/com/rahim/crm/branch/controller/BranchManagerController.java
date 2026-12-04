@@ -1,13 +1,15 @@
+
 package com.rahim.crm.branch.controller;
 
 import com.rahim.crm.branch.dto.BranchManagerRequest;
 import com.rahim.crm.branch.dto.BranchManagerResponse;
+import com.rahim.crm.branch.dto.BranchManagerUpdateRequest;
 import com.rahim.crm.branch.service.BranchManagerService;
 import com.rahim.crm.dto.ApiResponse;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import com.rahim.crm.branch.dto.BranchManagerUpdateRequest;
-import jakarta.validation.Valid;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,6 +18,10 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/branches/managers")
+@Tag(
+        name = "Branch Managers",
+        description = "Admin management of branch manager accounts"
+)
 public class BranchManagerController {
 
     private final BranchManagerService branchManagerService;
@@ -25,7 +31,6 @@ public class BranchManagerController {
         this.branchManagerService = branchManagerService;
     }
 
-    // ADMIN creates a Branch Manager
     @PostMapping
     public ResponseEntity<ApiResponse<BranchManagerResponse>> createManager(
             @Valid @RequestBody BranchManagerRequest request) {
@@ -41,6 +46,7 @@ public class BranchManagerController {
                 ));
     }
 
+    // Get all managers assigned to a branch.
     @GetMapping("/branch/{branchId}")
     public ResponseEntity<ApiResponse<List<BranchManagerResponse>>> getManagersByBranch(
             @PathVariable Long branchId) {
@@ -51,6 +57,21 @@ public class BranchManagerController {
         return ResponseEntity.ok(
                 ApiResponse.success(
                         "Branch managers retrieved successfully",
+                        managers
+                )
+        );
+    }
+
+    // Get enabled managers waiting for branch assignment.
+    @GetMapping("/unassigned")
+    public ResponseEntity<ApiResponse<List<BranchManagerResponse>>> getUnassignedManagers() {
+
+        List<BranchManagerResponse> managers =
+                branchManagerService.getUnassignedManagers();
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Unassigned managers retrieved successfully",
                         managers
                 )
         );
@@ -101,7 +122,6 @@ public class BranchManagerController {
         );
     }
 
-
     @PutMapping("/{managerId}")
     public ResponseEntity<ApiResponse<BranchManagerResponse>> updateManager(
             @PathVariable Long managerId,
@@ -111,25 +131,46 @@ public class BranchManagerController {
                 branchManagerService.updateManager(managerId, request);
 
         return ResponseEntity.ok(
-                ApiResponse.success("Manager updated successfully.", response)
+                ApiResponse.success(
+                        "Manager updated successfully.",
+                        response
+                )
         );
     }
 
-
+    // Assign an enabled manager to an available branch.
     @PatchMapping("/{managerId}/reassign/{newBranchId}")
     public ResponseEntity<ApiResponse<BranchManagerResponse>> reassignManager(
             @PathVariable Long managerId,
             @PathVariable Long newBranchId) {
 
         BranchManagerResponse response =
-                branchManagerService.reassignManager(managerId, newBranchId);
+                branchManagerService.reassignManager(
+                        managerId,
+                        newBranchId
+                );
 
         return ResponseEntity.ok(
                 ApiResponse.success(
-                        "Branch manager reassigned successfully.",
+                        "Branch manager assigned successfully.",
                         response
                 )
         );
     }
 
+    // Release a manager into the unassigned pool.
+    @PatchMapping("/{managerId}/unassign")
+    public ResponseEntity<ApiResponse<BranchManagerResponse>> unassignManager(
+            @PathVariable Long managerId) {
+
+        BranchManagerResponse response =
+                branchManagerService.unassignManager(managerId);
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Branch manager moved to the unassigned pool.",
+                        response
+                )
+        );
+    }
 }

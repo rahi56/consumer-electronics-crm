@@ -7,6 +7,7 @@ import com.rahim.crm.technician.dto.TechnicianRequest;
 import com.rahim.crm.technician.dto.TechnicianResponse;
 import com.rahim.crm.technician.service.TechnicianService;
 import com.rahim.crm.technician.dto.TechnicianUpdateRequest;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/technicians")
+@Tag(name = "Technicians (Admin)", description = "Admin technician account management")
 public class TechnicianController {
 
     private final TechnicianService technicianService;

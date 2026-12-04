@@ -1,8 +1,8 @@
+
 package com.rahim.crm.branch.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public class BranchManagerRequest {
@@ -21,7 +21,7 @@ public class BranchManagerRequest {
     private String email;
 
     @NotBlank(message = "Password is required")
-    @Size(min = 12, message = "Password must contain at least 12 characters")
+    @Size(min = 8, message = "Password must contain at least 8 characters")
     private String password;
 
     @NotBlank(message = "Phone is required")
@@ -39,10 +39,8 @@ public class BranchManagerRequest {
     @NotBlank(message = "ZIP code is required")
     private String zip;
 
-    @NotNull(message = "Branch ID is required")
+    // Optional: null means the manager starts in the unassigned pool.
     private Long branchId;
-
-    // Getters and setters
 
     public String getName() {
         return name;

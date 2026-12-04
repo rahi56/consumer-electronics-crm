@@ -1,13 +1,15 @@
+
 package com.rahim.crm.branch.service;
 
+import com.rahim.crm.auth.UserRepository;
 import com.rahim.crm.branch.dto.BranchManagerRequest;
 import com.rahim.crm.branch.dto.BranchManagerResponse;
+import com.rahim.crm.branch.dto.BranchManagerUpdateRequest;
 import com.rahim.crm.branch.entity.Branch;
 import com.rahim.crm.branch.repository.BranchRepository;
 import com.rahim.crm.entity.Role;
 import com.rahim.crm.entity.User;
-import com.rahim.crm.auth.UserRepository;
-import com.rahim.crm.branch.dto.BranchManagerUpdateRequest;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,165 +33,234 @@ public class BranchManagerService {
         this.passwordEncoder = passwordEncoder;
     }
 
+    // ADMIN creates a manager, optionally assigning a branch.
     @Transactional
     public BranchManagerResponse createManager(BranchManagerRequest request) {
 
-        // 1. Check duplicate username
         if (userRepository.existsByUsernameIgnoreCase(request.getUsername())) {
             throw new IllegalArgumentException("Username is already registered.");
         }
 
-        // 2. Check duplicate email
         if (userRepository.existsByEmailIgnoreCase(request.getEmail())) {
             throw new IllegalArgumentException("Email is already registered.");
         }
 
-        // 3. Find the requested branch
-        Branch branch = branchRepository.findById(request.getBranchId())
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Branch not found."));
+        Branch branch = null;
 
-        // 4. Do not assign managers to inactive branches
-        if (!branch.isActive()) {
-            throw new IllegalArgumentException(
-                    "Cannot assign a manager to an inactive branch.");
+        if (request.getBranchId() != null) {
+            branch = lockActiveBranch(request.getBranchId());
+            ensureBranchHasNoEnabledManager(branch.getId(), null);
         }
 
-        // 5. Create user
         User manager = new User();
 
         manager.setName(request.getName());
         manager.setUsername(request.getUsername());
         manager.setEmail(request.getEmail());
-
-        // Always store encoded password
         manager.setPassword(passwordEncoder.encode(request.getPassword()));
-
         manager.setPhone(request.getPhone());
         manager.setAddress(request.getAddress());
         manager.setCity(request.getCity());
         manager.setState(request.getState());
         manager.setZip(request.getZip());
 
-        // Role is assigned by backend, never by client
         manager.setRole(Role.BRANCH_MANAGER);
-
         manager.setBranch(branch);
         manager.setEnabled(true);
 
-        // 6. Save manager
-        User savedManager = userRepository.save(manager);
-
-        // 7. Return safe response
-        return new BranchManagerResponse(
-                savedManager.getId(),
-                savedManager.getName(),
-                savedManager.getUsername(),
-                savedManager.getEmail(),
-                savedManager.getPhone(),
-                savedManager.getRole(),
-                branch.getId(),
-                branch.getName(),
-                savedManager.isEnabled()
-        );
-
+        return mapToResponse(userRepository.save(manager));
     }
 
+    // ADMIN views all managers assigned to a branch, including disabled managers.
     @Transactional(readOnly = true)
     public List<BranchManagerResponse> getManagersByBranch(Long branchId) {
 
-        // Verify that the branch exists
-        Branch branch = branchRepository.findById(branchId)
+        branchRepository.findById(branchId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Branch not found."));
 
-        // Retrieve managers assigned to this branch
-        List<User> managers =
-                userRepository.findAllByBranch_IdAndRole(
+        return userRepository.findAllByBranch_IdAndRole(
                         branchId,
                         Role.BRANCH_MANAGER
-                );
+                )
+                .stream()
+                .map(this::mapToResponse)
+                .toList();
+    }
 
-        // Convert entities into safe response DTOs
-        return managers.stream()
-                .map(manager -> new BranchManagerResponse(
-                        manager.getId(),
-                        manager.getName(),
-                        manager.getUsername(),
-                        manager.getEmail(),
-                        manager.getPhone(),
-                        manager.getRole(),
-                        branch.getId(),
-                        branch.getName(),
-                        manager.isEnabled()
-                ))
+    // ADMIN views enabled managers waiting for branch assignment.
+    @Transactional(readOnly = true)
+    public List<BranchManagerResponse> getUnassignedManagers() {
+
+        return userRepository.findAllByBranchIsNullAndRoleAndEnabledTrue(
+                        Role.BRANCH_MANAGER
+                )
+                .stream()
+                .map(this::mapToResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public BranchManagerResponse getManagerById(Long managerId) {
 
-        User manager = userRepository.findById(managerId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Manager not found."));
+        User manager = findManager(managerId);
 
-        if (manager.getRole() != Role.BRANCH_MANAGER) {
-            throw new IllegalArgumentException(
-                    "The requested user is not a Branch Manager.");
-        }
-
-        Branch branch = manager.getBranch();
-
-        return new BranchManagerResponse(
-                manager.getId(),
-                manager.getName(),
-                manager.getUsername(),
-                manager.getEmail(),
-                manager.getPhone(),
-                manager.getRole(),
-                branch.getId(),
-                branch.getName(),
-                manager.isEnabled()
-        );
+        return mapToResponse(manager);
     }
 
-
+    // Disabling an account does not automatically release its branch.
     @Transactional
     public BranchManagerResponse deactivateManager(Long managerId) {
 
-        User manager = userRepository.findById(managerId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Manager not found."));
-
-        if (manager.getRole() != Role.BRANCH_MANAGER) {
-            throw new IllegalArgumentException(
-                    "The requested user is not a Branch Manager.");
-        }
+        User manager = findManager(managerId);
 
         manager.setEnabled(false);
 
-        User updatedManager = userRepository.save(manager);
-
-        return mapToResponse(updatedManager);
+        return mapToResponse(userRepository.save(manager));
     }
 
+    // A manager cannot be activated if another enabled manager occupies the branch.
     @Transactional
     public BranchManagerResponse activateManager(Long managerId) {
 
-        User manager = userRepository.findById(managerId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Manager not found."));
+        User manager = findManager(managerId);
 
-        if (manager.getRole() != Role.BRANCH_MANAGER) {
-            throw new IllegalArgumentException(
-                    "The requested user is not a Branch Manager.");
+        if (manager.isEnabled()) {
+            return mapToResponse(manager);
+        }
+
+        if (manager.getBranch() != null) {
+
+            Branch branch = lockActiveBranch(manager.getBranch().getId());
+
+            ensureBranchHasNoEnabledManager(
+                    branch.getId(),
+                    manager.getId()
+            );
         }
 
         manager.setEnabled(true);
 
-        User updatedManager = userRepository.save(manager);
+        return mapToResponse(userRepository.save(manager));
+    }
 
-        return mapToResponse(updatedManager);
+    @Transactional
+    public BranchManagerResponse updateManager(
+            Long managerId,
+            BranchManagerUpdateRequest request) {
+
+        User manager = findManager(managerId);
+
+        manager.setName(request.getName());
+        manager.setPhone(request.getPhone());
+        manager.setAddress(request.getAddress());
+        manager.setCity(request.getCity());
+        manager.setState(request.getState());
+        manager.setZip(request.getZip());
+
+        return mapToResponse(userRepository.save(manager));
+    }
+
+    // Assign an enabled manager to an empty active branch.
+    @Transactional
+    public BranchManagerResponse reassignManager(
+            Long managerId,
+            Long newBranchId) {
+
+        User manager = findManager(managerId);
+
+        if (!manager.isEnabled()) {
+            throw new IllegalArgumentException(
+                    "Cannot assign a disabled manager. Activate the manager first.");
+        }
+
+        Branch newBranch = lockActiveBranch(newBranchId);
+
+        if (manager.getBranch() != null
+                && manager.getBranch().getId().equals(newBranchId)) {
+
+            throw new IllegalArgumentException(
+                    "Manager is already assigned to this branch.");
+        }
+
+        ensureBranchHasNoEnabledManager(
+                newBranchId,
+                managerId
+        );
+
+        manager.setBranch(newBranch);
+
+        return mapToResponse(userRepository.save(manager));
+    }
+
+    // Release a manager into the unassigned pool.
+    @Transactional
+    public BranchManagerResponse unassignManager(Long managerId) {
+
+        User manager = findManager(managerId);
+
+        if (manager.getBranch() == null) {
+            throw new IllegalArgumentException(
+                    "Manager is already unassigned.");
+        }
+
+        Branch oldBranch = branchRepository.findByIdForUpdate(
+                        manager.getBranch().getId()
+                )
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Branch not found."));
+
+        manager.setBranch(null);
+
+        return mapToResponse(userRepository.save(manager));
+    }
+
+    private User findManager(Long managerId) {
+
+        User manager = userRepository.findById(managerId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Manager not found."));
+
+        if (manager.getRole() != Role.BRANCH_MANAGER) {
+            throw new IllegalArgumentException(
+                    "The requested user is not a Branch Manager.");
+        }
+
+        return manager;
+    }
+
+    private Branch lockActiveBranch(Long branchId) {
+
+        Branch branch = branchRepository.findByIdForUpdate(branchId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Branch not found."));
+
+        if (!branch.isActive()) {
+            throw new IllegalArgumentException(
+                    "Cannot assign a manager to an inactive branch.");
+        }
+
+        return branch;
+    }
+
+    private void ensureBranchHasNoEnabledManager(
+            Long branchId,
+            Long excludedManagerId) {
+
+        User existingManager = userRepository
+                .findFirstByBranch_IdAndRoleAndEnabledTrue(
+                        branchId,
+                        Role.BRANCH_MANAGER
+                )
+                .orElse(null);
+
+        if (existingManager != null
+                && !existingManager.getId().equals(excludedManagerId)) {
+
+            throw new IllegalArgumentException(
+                    "This branch already has an enabled manager. "
+                            + "Unassign the existing manager first.");
+        }
     }
 
     private BranchManagerResponse mapToResponse(User manager) {
@@ -203,67 +274,9 @@ public class BranchManagerService {
                 manager.getEmail(),
                 manager.getPhone(),
                 manager.getRole(),
-                branch.getId(),
-                branch.getName(),
+                branch != null ? branch.getId() : null,
+                branch != null ? branch.getName() : null,
                 manager.isEnabled()
         );
     }
-
-
-    @Transactional
-    public BranchManagerResponse updateManager(
-            Long managerId,
-            BranchManagerUpdateRequest request) {
-
-        User manager = userRepository.findById(managerId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Manager not found."));
-
-        if (manager.getRole() != Role.BRANCH_MANAGER) {
-            throw new IllegalArgumentException(
-                    "The requested user is not a Branch Manager.");
-        }
-
-        manager.setName(request.getName());
-        manager.setPhone(request.getPhone());
-        manager.setAddress(request.getAddress());
-        manager.setCity(request.getCity());
-        manager.setState(request.getState());
-        manager.setZip(request.getZip());
-
-        User updatedManager = userRepository.save(manager);
-
-        return mapToResponse(updatedManager);
-    }
-
-    @Transactional
-    public BranchManagerResponse reassignManager(
-            Long managerId,
-            Long newBranchId) {
-
-        User manager = userRepository.findById(managerId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Manager not found."));
-
-        if (manager.getRole() != Role.BRANCH_MANAGER) {
-            throw new IllegalArgumentException(
-                    "The requested user is not a Branch Manager.");
-        }
-
-        Branch newBranch = branchRepository.findById(newBranchId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Branch not found."));
-
-        if (!newBranch.isActive()) {
-            throw new IllegalArgumentException(
-                    "Cannot assign manager to an inactive branch.");
-        }
-
-        manager.setBranch(newBranch);
-
-        User updatedManager = userRepository.save(manager);
-
-        return mapToResponse(updatedManager);
-    }
-
 }
