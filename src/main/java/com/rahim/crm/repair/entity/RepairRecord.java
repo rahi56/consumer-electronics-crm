@@ -1,5 +1,6 @@
-package com.rahim.crm.complaint.entity;
+package com.rahim.crm.repair.entity;
 
+import com.rahim.crm.complaint.entity.Complaint;
 import com.rahim.crm.entity.User;
 import jakarta.persistence.*;
 
