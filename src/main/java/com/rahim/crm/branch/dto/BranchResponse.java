@@ -20,6 +20,9 @@ public class BranchResponse {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
+    private BranchManagerSummary manager;
+    private String managerAssignmentStatus;
+
     public BranchResponse() {
     }
 
@@ -37,7 +40,9 @@ public class BranchResponse {
             Double longitude,
             boolean active,
             LocalDateTime createdAt,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            BranchManagerSummary manager,
+            String managerAssignmentStatus
     ) {
         this.id = id;
         this.name = name;
@@ -53,6 +58,8 @@ public class BranchResponse {
         this.active = active;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.manager = manager;
+        this.managerAssignmentStatus = managerAssignmentStatus;
     }
 
     public Long getId() {
@@ -109,5 +116,13 @@ public class BranchResponse {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public BranchManagerSummary getManager() {
+        return manager;
+    }
+
+    public String getManagerAssignmentStatus() {
+        return managerAssignmentStatus;
     }
 }

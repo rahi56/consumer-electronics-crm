@@ -8,6 +8,7 @@ import com.rahim.crm.technician.service.TechnicianAssignmentService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -17,7 +18,7 @@ import java.util.List;
 @Component
 public class TechnicianAssignmentScheduler {
 
-    private static final Logger logger =
+    private static final Logger log =
             LoggerFactory.getLogger(TechnicianAssignmentScheduler.class);
 
     private final TechnicianAssignmentRepository assignmentRepository;
@@ -31,34 +32,38 @@ public class TechnicianAssignmentScheduler {
         this.assignmentService = assignmentService;
     }
 
-    @Scheduled(fixedDelay = 30_000)
-    public void expireOverdueAssignments() {
+    @Scheduled(fixedDelay = 30000)
+    public void processExpiredAssignments() {
 
-        LocalDateTime now = LocalDateTime.now();
-
-        List<TechnicianAssignment> overdueAssignments =
+        List<TechnicianAssignment> expiredAssignments =
                 assignmentRepository
                         .findAllByStatusAndResponseDeadlineLessThanEqualOrderByResponseDeadlineAsc(
                                 AssignmentStatus.PENDING,
-                                now
+                                LocalDateTime.now()
                         );
 
-        for (TechnicianAssignment assignment : overdueAssignments) {
+        if (expiredAssignments.isEmpty()) {
+            return;
+        }
+
+        log.info(
+                "Found {} expired technician assignment offers",
+                expiredAssignments.size()
+        );
+
+        for (TechnicianAssignment assignment : expiredAssignments) {
 
             try {
-                assignmentService.expireAssignment(
-                        assignment.getId()
-                );
+                assignmentService.expireAssignment(assignment.getId());
 
-                logger.info(
-                        "Processed assignment expiration: {}",
+                log.info(
+                        "Processed expired assignment: {}",
                         assignment.getId()
                 );
 
             } catch (Exception exception) {
-
-                logger.error(
-                        "Failed to expire assignment: {}",
+                log.error(
+                        "Could not process expired assignment: {}",
                         assignment.getId(),
                         exception
                 );

@@ -2,11 +2,9 @@
 package com.rahim.crm.technician.controller;
 
 import com.rahim.crm.dto.ApiResponse;
-import com.rahim.crm.technician.dto.TechnicianCreateResponse;
-import com.rahim.crm.technician.dto.TechnicianRequest;
-import com.rahim.crm.technician.dto.TechnicianResponse;
+import com.rahim.crm.technician.dto.*;
 import com.rahim.crm.technician.service.TechnicianService;
-import com.rahim.crm.technician.dto.TechnicianUpdateRequest;
+
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
@@ -18,7 +16,10 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/technicians")
-@Tag(name = "Technicians (Admin)", description = "Admin technician account management")
+@Tag(
+        name = "Technicians",
+        description = "Technician profile and account management"
+)
 public class TechnicianController {
 
     private final TechnicianService technicianService;
@@ -27,11 +28,15 @@ public class TechnicianController {
         this.technicianService = technicianService;
     }
 
-    // Create technician
+    // =====================================================
+    // CREATE TECHNICIAN
+    // =====================================================
+
     @PostMapping
-    public ResponseEntity<ApiResponse<TechnicianCreateResponse>> createTechnician(
-            @Valid @RequestBody TechnicianRequest request
-    ) {
+    public ResponseEntity<ApiResponse<TechnicianCreateResponse>>
+    createTechnician(
+            @Valid @RequestBody TechnicianRequest request) {
+
         TechnicianCreateResponse response =
                 technicianService.createTechnician(request);
 
@@ -43,11 +48,15 @@ public class TechnicianController {
                 ));
     }
 
-    // Get technicians by branch
+    // =====================================================
+    // GET TECHNICIANS BY BRANCH
+    // =====================================================
+
     @GetMapping("/branch/{branchId}")
-    public ResponseEntity<ApiResponse<List<TechnicianResponse>>> getTechniciansByBranch(
-            @PathVariable Long branchId
-    ) {
+    public ResponseEntity<ApiResponse<List<TechnicianResponse>>>
+    getTechniciansByBranch(
+            @PathVariable Long branchId) {
+
         List<TechnicianResponse> response =
                 technicianService.getTechniciansByBranch(branchId);
 
@@ -59,12 +68,15 @@ public class TechnicianController {
         );
     }
 
-
+    // =====================================================
+    // GET TECHNICIAN BY ID
+    // =====================================================
 
     @GetMapping("/{technicianId}")
-    public ResponseEntity<ApiResponse<TechnicianResponse>> getTechnicianById(
-            @PathVariable Long technicianId
-    ) {
+    public ResponseEntity<ApiResponse<TechnicianResponse>>
+    getTechnicianById(
+            @PathVariable Long technicianId) {
+
         TechnicianResponse response =
                 technicianService.getTechnicianById(technicianId);
 
@@ -76,15 +88,21 @@ public class TechnicianController {
         );
     }
 
-
+    // =====================================================
+    // UPDATE TECHNICIAN
+    // =====================================================
 
     @PutMapping("/{technicianId}")
-    public ResponseEntity<ApiResponse<TechnicianResponse>> updateTechnician(
+    public ResponseEntity<ApiResponse<TechnicianResponse>>
+    updateTechnician(
             @PathVariable Long technicianId,
-            @Valid @RequestBody TechnicianUpdateRequest request
-    ) {
+            @Valid @RequestBody TechnicianUpdateRequest request) {
+
         TechnicianResponse response =
-                technicianService.updateTechnician(technicianId, request);
+                technicianService.updateTechnician(
+                        technicianId,
+                        request
+                );
 
         return ResponseEntity.ok(
                 ApiResponse.success(
@@ -94,11 +112,15 @@ public class TechnicianController {
         );
     }
 
+    // =====================================================
+    // DEACTIVATE TECHNICIAN
+    // =====================================================
 
     @PatchMapping("/{technicianId}/deactivate")
-    public ResponseEntity<ApiResponse<TechnicianResponse>> deactivateTechnician(
-            @PathVariable Long technicianId
-    ) {
+    public ResponseEntity<ApiResponse<TechnicianResponse>>
+    deactivateTechnician(
+            @PathVariable Long technicianId) {
+
         TechnicianResponse response =
                 technicianService.deactivateTechnician(technicianId);
 
@@ -110,13 +132,15 @@ public class TechnicianController {
         );
     }
 
-
-
+    // =====================================================
+    // ACTIVATE TECHNICIAN
+    // =====================================================
 
     @PatchMapping("/{technicianId}/activate")
-    public ResponseEntity<ApiResponse<TechnicianResponse>> activateTechnician(
-            @PathVariable Long technicianId
-    ) {
+    public ResponseEntity<ApiResponse<TechnicianResponse>>
+    activateTechnician(
+            @PathVariable Long technicianId) {
+
         TechnicianResponse response =
                 technicianService.activateTechnician(technicianId);
 
@@ -127,6 +151,45 @@ public class TechnicianController {
                 )
         );
     }
+
+    // =====================================================
+    // REASSIGN TECHNICIAN
+    // ADMIN ONLY
+    // =====================================================
+
+    @PatchMapping("/{technicianId}/branch/{newBranchId}")
+    public ResponseEntity<ApiResponse<TechnicianResponse>>
+    reassignTechnician(
+            @PathVariable Long technicianId,
+            @PathVariable Long newBranchId) {
+
+        TechnicianResponse response =
+                technicianService.reassignTechnician(
+                        technicianId,
+                        newBranchId
+                );
+
+        return ResponseEntity.ok(
+                ApiResponse.success(
+                        "Technician reassigned successfully.",
+                        response
+                )
+        );
+    }
+/*@GetMapping("/locations")
+public ResponseEntity<ApiResponse<List<TechnicianLocationResponse>>>
+getTechnicianLocations() {
+
+    List<TechnicianLocationResponse> locations =
+            technicianService.getTechnicianLocations();
+
+    return ResponseEntity.ok(
+            ApiResponse.success(
+                    "Technician locations retrieved successfully",
+                    locations
+            )
+    );
+}*/
 
 
 }

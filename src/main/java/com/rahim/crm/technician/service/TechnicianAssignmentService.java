@@ -24,12 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 @Service
 @Transactional
@@ -41,6 +37,7 @@ public class TechnicianAssignmentService {
     private final ComplaintRepository complaintRepository;
     private final ComplaintHistoryRepository historyRepository;
     private final UserRepository userRepository;
+    private final TechnicianEligibilityService eligibilityService;
 
     public TechnicianAssignmentService(
             TechnicianAssignmentRepository assignmentRepository,
@@ -48,7 +45,8 @@ public class TechnicianAssignmentService {
             TechnicianLocationRepository locationRepository,
             ComplaintRepository complaintRepository,
             ComplaintHistoryRepository historyRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            TechnicianEligibilityService eligibilityService
     ) {
         this.assignmentRepository = assignmentRepository;
         this.dutySessionRepository = dutySessionRepository;
@@ -56,7 +54,12 @@ public class TechnicianAssignmentService {
         this.complaintRepository = complaintRepository;
         this.historyRepository = historyRepository;
         this.userRepository = userRepository;
+        this.eligibilityService = eligibilityService;
     }
+
+    // ---------------------------------------------------------
+    // DUTY SESSION REVALIDATION
+    // ---------------------------------------------------------
 
     private Optional<TechnicianDutySession> getActiveDutySession(
             Long technicianId
@@ -66,6 +69,10 @@ public class TechnicianAssignmentService {
                 TechnicianDutySession.DutyStatus.ACTIVE
         );
     }
+
+    // ---------------------------------------------------------
+    // GPS LOCATION REVALIDATION
+    // ---------------------------------------------------------
 
     private Optional<TechnicianLocation> getFreshLocation(
             Long technicianId,
@@ -87,133 +94,9 @@ public class TechnicianAssignmentService {
                 });
     }
 
-    private double calculateDistance(
-            double lat1,
-            double lon1,
-            double lat2,
-            double lon2
-    ) {
-        final double EARTH_RADIUS_KM = 6371.0;
-
-        double latDistance = Math.toRadians(lat2 - lat1);
-        double lonDistance = Math.toRadians(lon2 - lon1);
-
-        double a = Math.sin(latDistance / 2) * Math.sin(latDistance / 2)
-                + Math.cos(Math.toRadians(lat1))
-                * Math.cos(Math.toRadians(lat2))
-                * Math.sin(lonDistance / 2)
-                * Math.sin(lonDistance / 2);
-
-        double c = 2 * Math.atan2(
-                Math.sqrt(a),
-                Math.sqrt(1 - a)
-        );
-
-        return EARTH_RADIUS_KM * c;
-    }
-
-    private List<TechnicianCandidate> findEligibleTechnicians(
-            Complaint complaint
-    ) {
-        if (complaint.getBranch() == null
-                || complaint.getServiceLatitude() == null
-                || complaint.getServiceLongitude() == null) {
-            throw new IllegalStateException(
-                    "Complaint branch or service location is missing"
-            );
-        }
-
-        Long branchId = complaint.getBranch().getId();
-
-        Set<Long> previouslyAttempted = new HashSet<>();
-
-        assignmentRepository
-                .findAllByComplaint_IdOrderByAssignedAtAsc(complaint.getId())
-                .forEach(assignment ->
-                        previouslyAttempted.add(
-                                assignment.getTechnician().getId()
-                        )
-                );
-
-        List<ComplaintStatus> inactiveStatuses = List.of(
-                ComplaintStatus.RESOLVED,
-                ComplaintStatus.CLOSED
-        );
-
-        List<TechnicianCandidate> candidates = new ArrayList<>();
-
-        List<User> technicians = userRepository.findAllByBranch_IdAndRole(
-                branchId,
-                Role.TECHNICIAN
-        );
-
-        for (User technician : technicians) {
-
-            if (!technician.isEnabled()) {
-                continue;
-            }
-
-            if (previouslyAttempted.contains(technician.getId())) {
-                continue;
-            }
-
-            if (complaintRepository
-                    .existsByAssignedTechnician_IdAndStatusNotIn(
-                            technician.getId(),
-                            inactiveStatuses
-                    )) {
-                continue;
-            }
-
-            if (assignmentRepository.existsByTechnician_IdAndStatus(
-                    technician.getId(),
-                    AssignmentStatus.PENDING
-            )) {
-                continue;
-            }
-
-            Optional<TechnicianDutySession> activeSession =
-                    getActiveDutySession(technician.getId());
-
-            if (activeSession.isEmpty()) {
-                continue;
-            }
-
-            Optional<TechnicianLocation> freshLocation =
-                    getFreshLocation(
-                            technician.getId(),
-                            activeSession.get().getId()
-                    );
-
-            if (freshLocation.isEmpty()) {
-                continue;
-            }
-
-            double distanceKm = calculateDistance(
-                    complaint.getServiceLatitude(),
-                    complaint.getServiceLongitude(),
-                    freshLocation.get().getLatitude(),
-                    freshLocation.get().getLongitude()
-            );
-
-            candidates.add(
-                    new TechnicianCandidate(
-                            technician,
-                            activeSession.get(),
-                            freshLocation.get(),
-                            distanceKm
-                    )
-            );
-        }
-
-        candidates.sort(
-                Comparator.comparingDouble(
-                        TechnicianCandidate::getDistanceKm
-                )
-        );
-
-        return candidates;
-    }
+    // ---------------------------------------------------------
+    // COMPLAINT HISTORY
+    // ---------------------------------------------------------
 
     private void recordHistory(
             Complaint complaint,
@@ -231,10 +114,13 @@ public class TechnicianAssignmentService {
         historyRepository.save(history);
     }
 
+    // ---------------------------------------------------------
+    // CREATE ASSIGNMENT OFFER
+    // ---------------------------------------------------------
+
     public Optional<TechnicianAssignment> createAssignmentOffer(
             Long complaintId
     ) {
-        // Lock complaint during assignment processing.
         Complaint complaint = complaintRepository
                 .findByIdForUpdate(complaintId)
                 .orElseThrow(() ->
@@ -244,6 +130,13 @@ public class TechnicianAssignmentService {
         if (complaint.getAssignedTechnician() != null) {
             throw new IllegalStateException(
                     "Complaint already has an assigned technician"
+            );
+        }
+
+        if (complaint.getStatus() == ComplaintStatus.RESOLVED
+                || complaint.getStatus() == ComplaintStatus.CLOSED) {
+            throw new IllegalStateException(
+                    "Cannot assign a technician to a resolved or closed complaint"
             );
         }
 
@@ -262,8 +155,10 @@ public class TechnicianAssignmentService {
             );
         }
 
+        // Eligibility filtering and weighted ranking are handled
+        // by TechnicianEligibilityService.
         List<TechnicianCandidate> candidates =
-                findEligibleTechnicians(complaint);
+                eligibilityService.findEligibleTechnicians(complaint);
 
         for (TechnicianCandidate candidate : candidates) {
 
@@ -316,6 +211,7 @@ public class TechnicianAssignmentService {
                 continue;
             }
 
+            // Recheck the latest GPS location before creating the offer.
             Optional<TechnicianLocation> freshLocation =
                     getFreshLocation(
                             technicianId,
@@ -354,21 +250,24 @@ public class TechnicianAssignmentService {
             return Optional.of(savedAssignment);
         }
 
+        // No eligible technician. Complaint remains unassigned.
         return Optional.empty();
     }
+
+    // ---------------------------------------------------------
+    // ACCEPT ASSIGNMENT
+    // ---------------------------------------------------------
 
     public TechnicianAssignment acceptAssignment(
             Long assignmentId,
             Long technicianId
     ) {
-        // Lock the assignment.
         TechnicianAssignment assignment = assignmentRepository
                 .findByIdForUpdate(assignmentId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Assignment not found")
                 );
 
-        // Verify ownership.
         if (!assignment.getTechnician().getId().equals(technicianId)) {
             throw new IllegalStateException(
                     "This assignment does not belong to you"
@@ -383,7 +282,6 @@ public class TechnicianAssignmentService {
 
         LocalDateTime now = LocalDateTime.now();
 
-        // Expire an offer if its deadline has passed.
         if (assignment.getResponseDeadline() == null
                 || !now.isBefore(assignment.getResponseDeadline())) {
 
@@ -396,7 +294,6 @@ public class TechnicianAssignmentService {
             return assignment;
         }
 
-        // Lock complaint before assigning the technician.
         Complaint complaint = complaintRepository
                 .findByIdForUpdate(assignment.getComplaint().getId())
                 .orElseThrow(() ->
@@ -409,7 +306,13 @@ public class TechnicianAssignmentService {
             );
         }
 
-        // Lock and validate technician.
+        if (complaint.getStatus() == ComplaintStatus.RESOLVED
+                || complaint.getStatus() == ComplaintStatus.CLOSED) {
+            throw new IllegalStateException(
+                    "Cannot assign a technician to a resolved or closed complaint"
+            );
+        }
+
         User technician = userRepository
                 .findByIdForUpdate(technicianId)
                 .orElseThrow(() ->
@@ -423,12 +326,12 @@ public class TechnicianAssignmentService {
                 || !technician.getBranch().getId().equals(
                 complaint.getBranch().getId()
         )) {
+
             throw new IllegalStateException(
                     "Technician account or branch is not eligible"
             );
         }
 
-        // Verify that the technician is still on the offered duty session.
         TechnicianDutySession activeSession = dutySessionRepository
                 .findActiveSessionForUpdate(technicianId)
                 .orElseThrow(() ->
@@ -445,7 +348,6 @@ public class TechnicianAssignmentService {
             );
         }
 
-        // Ensure the technician has no other active complaint.
         if (complaintRepository.existsByAssignedTechnician_IdAndStatusNotIn(
                 technicianId,
                 List.of(
@@ -458,7 +360,6 @@ public class TechnicianAssignmentService {
             );
         }
 
-        // Accept the assignment.
         assignment.setStatus(AssignmentStatus.ACCEPTED);
         assignment.setRespondedAt(now);
 
@@ -478,18 +379,20 @@ public class TechnicianAssignmentService {
         return assignment;
     }
 
+    // ---------------------------------------------------------
+    // REJECT ASSIGNMENT
+    // ---------------------------------------------------------
+
     public TechnicianAssignment rejectAssignment(
             Long assignmentId,
             Long technicianId
     ) {
-        // Lock the assignment.
         TechnicianAssignment assignment = assignmentRepository
                 .findByIdForUpdate(assignmentId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Assignment not found")
                 );
 
-        // Verify ownership.
         if (!assignment.getTechnician().getId().equals(technicianId)) {
             throw new IllegalStateException(
                     "This assignment does not belong to you"
@@ -504,7 +407,6 @@ public class TechnicianAssignmentService {
 
         LocalDateTime now = LocalDateTime.now();
 
-        // An overdue offer must expire, not be rejected.
         if (assignment.getResponseDeadline() == null
                 || !now.isBefore(assignment.getResponseDeadline())) {
 
@@ -517,7 +419,6 @@ public class TechnicianAssignmentService {
             return assignment;
         }
 
-        // Reject the offer.
         assignment.setStatus(AssignmentStatus.REJECTED);
         assignment.setRespondedAt(now);
 
@@ -533,15 +434,16 @@ public class TechnicianAssignmentService {
                         + " rejected the assignment."
         );
 
-        // Try the next eligible technician.
+        // Offer the complaint to the next eligible technician.
         createAssignmentOffer(complaint.getId());
 
         return assignment;
     }
 
-    /**
-     * Called by the scheduler to expire an overdue assignment.
-     */
+    // ---------------------------------------------------------
+    // EXPIRE ASSIGNMENT
+    // ---------------------------------------------------------
+
     public void expireAssignment(Long assignmentId) {
 
         TechnicianAssignment assignment =
@@ -554,7 +456,6 @@ public class TechnicianAssignmentService {
 
         LocalDateTime now = LocalDateTime.now();
 
-        // Ignore assignments that are already handled or not overdue.
         if (assignment.getStatus() != AssignmentStatus.PENDING
                 || assignment.getResponseDeadline() == null
                 || assignment.getResponseDeadline().isAfter(now)) {
@@ -568,10 +469,6 @@ public class TechnicianAssignmentService {
         );
     }
 
-    /**
-     * Expires a locked assignment, records history, and tries the next
-     * eligible technician.
-     */
     private void expireLockedAssignment(
             TechnicianAssignment assignment,
             LocalDateTime now,
@@ -595,8 +492,14 @@ public class TechnicianAssignmentService {
         createAssignmentOffer(complaint.getId());
     }
 
+    // ---------------------------------------------------------
+    // GET PENDING ASSIGNMENTS
+    // ---------------------------------------------------------
+
     @Transactional(readOnly = true)
-    public List<TechnicianAssignmentResponse> getPendingAssignments(Long technicianId) {
+    public List<TechnicianAssignmentResponse> getPendingAssignments(
+            Long technicianId
+    ) {
         return assignmentRepository
                 .findAllByTechnician_IdAndStatusOrderByAssignedAtDesc(
                         technicianId,
@@ -607,8 +510,14 @@ public class TechnicianAssignmentService {
                 .toList();
     }
 
+    // ---------------------------------------------------------
+    // GET ASSIGNMENT HISTORY
+    // ---------------------------------------------------------
+
     @Transactional(readOnly = true)
-    public List<TechnicianAssignmentResponse> getAssignmentHistory(Long technicianId) {
+    public List<TechnicianAssignmentResponse> getAssignmentHistory(
+            Long technicianId
+    ) {
         return assignmentRepository
                 .findAllByTechnician_IdOrderByAssignedAtDesc(technicianId)
                 .stream()
@@ -616,9 +525,16 @@ public class TechnicianAssignmentService {
                 .toList();
     }
 
-    public TechnicianAssignmentResponse mapToResponse(TechnicianAssignment assignment) {
+    // ---------------------------------------------------------
+    // MAP RESPONSE
+    // ---------------------------------------------------------
+
+    public TechnicianAssignmentResponse mapToResponse(
+            TechnicianAssignment assignment
+    ) {
         Complaint complaint = assignment.getComplaint();
         User technician = assignment.getTechnician();
+
         return new TechnicianAssignmentResponse(
                 assignment.getId(),
                 assignment.getStatus(),
@@ -628,49 +544,15 @@ public class TechnicianAssignmentService {
                 complaint.getDescription(),
                 complaint.getServiceLatitude(),
                 complaint.getServiceLongitude(),
-                complaint.getBranch() != null ? complaint.getBranch().getId() : null,
-                complaint.getBranch() != null ? complaint.getBranch().getName() : null,
+                complaint.getBranch() != null
+                        ? complaint.getBranch().getId() : null,
+                complaint.getBranch() != null
+                        ? complaint.getBranch().getName() : null,
                 technician.getId(),
                 technician.getName(),
                 assignment.getAssignedAt(),
                 assignment.getResponseDeadline(),
                 assignment.getRespondedAt()
         );
-    }
-
-    private static class TechnicianCandidate {
-
-        private final User technician;
-        private final TechnicianDutySession dutySession;
-        private final TechnicianLocation location;
-        private final double distanceKm;
-
-        public TechnicianCandidate(
-                User technician,
-                TechnicianDutySession dutySession,
-                TechnicianLocation location,
-                double distanceKm
-        ) {
-            this.technician = technician;
-            this.dutySession = dutySession;
-            this.location = location;
-            this.distanceKm = distanceKm;
-        }
-
-        public User getTechnician() {
-            return technician;
-        }
-
-        public TechnicianDutySession getDutySession() {
-            return dutySession;
-        }
-
-        public TechnicianLocation getLocation() {
-            return location;
-        }
-
-        public double getDistanceKm() {
-            return distanceKm;
-        }
     }
 }

@@ -77,6 +77,19 @@ public class ManagerComplaintController {
         return complaintService.getManagerComplaintHistory(principal.getId(), complaintId);
     }
 
+    // Trigger automatic nearest-technician assignment
+    @PostMapping("/{complaintId}/auto-assign")
+    @Operation(summary = "Automatically offer complaint to the nearest eligible technician")
+    public TechnicianAssignmentResponse autoAssignNearestTechnician(
+            @PathVariable Long complaintId,
+            @AuthenticationPrincipal CustomUserPrincipal principal
+    ) {
+        return complaintService.autoAssignNearestTechnician(
+                principal.getId(),
+                complaintId
+        );
+    }
+
     // Assign a technician to a complaint
     @PostMapping("/{complaintId}/assign-technician")
     @Operation(summary = "Manually assign a technician to an unassigned complaint")

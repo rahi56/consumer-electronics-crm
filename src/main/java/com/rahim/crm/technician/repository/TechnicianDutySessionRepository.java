@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,6 +28,17 @@ public interface TechnicianDutySessionRepository
     boolean existsByTechnician_IdAndStatus(
             Long technicianId,
             DutyStatus status
+    );
+
+    @Query("""
+            SELECT s
+            FROM TechnicianDutySession s
+            WHERE s.technician.id IN :technicianIds
+              AND s.status = :status
+            """)
+    List<TechnicianDutySession> findAllByTechnicianIdsAndStatus(
+            @Param("technicianIds") Collection<Long> technicianIds,
+            @Param("status") DutyStatus status
     );
 
     long countByStatus(DutyStatus status);

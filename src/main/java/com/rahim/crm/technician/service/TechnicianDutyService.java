@@ -11,8 +11,10 @@ import com.rahim.crm.technician.dto.TechnicianDutyResponse;
 import com.rahim.crm.technician.entity.TechnicianAssignment.AssignmentStatus;
 import com.rahim.crm.technician.entity.TechnicianDutySession;
 import com.rahim.crm.technician.entity.TechnicianDutySession.DutyStatus;
+import com.rahim.crm.technician.entity.TechnicianLocation;
 import com.rahim.crm.technician.repository.TechnicianAssignmentRepository;
 import com.rahim.crm.technician.repository.TechnicianDutySessionRepository;
+import com.rahim.crm.technician.repository.TechnicianLocationRepository;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -30,6 +32,7 @@ public class TechnicianDutyService {
     private final UserRepository userRepository;
     private final ComplaintRepository complaintRepository;
     private final TechnicianAssignmentRepository assignmentRepository;
+    private final TechnicianLocationRepository locationRepository;
 
     private static final List<ComplaintStatus> INACTIVE_STATUSES =
             List.of(
@@ -41,12 +44,14 @@ public class TechnicianDutyService {
             TechnicianDutySessionRepository dutyRepository,
             UserRepository userRepository,
             ComplaintRepository complaintRepository,
-            TechnicianAssignmentRepository assignmentRepository
+            TechnicianAssignmentRepository assignmentRepository,
+            TechnicianLocationRepository locationRepository
     ) {
         this.dutyRepository = dutyRepository;
         this.userRepository = userRepository;
         this.complaintRepository = complaintRepository;
         this.assignmentRepository = assignmentRepository;
+        this.locationRepository = locationRepository;
     }
 
     // Start duty
@@ -77,7 +82,18 @@ public class TechnicianDutyService {
         session.setStartLongitude(request.getLongitude());
         session.setStatus(DutyStatus.ACTIVE);
 
-        return toResponse(dutyRepository.save(session));
+        TechnicianDutySession savedSession = dutyRepository.save(session);
+
+        // Seed initial GPS location from duty start so the technician is
+        // immediately discoverable by distance-based auto-assignment.
+        TechnicianLocation initialLocation = new TechnicianLocation();
+        initialLocation.setTechnician(technician);
+        initialLocation.setDutySession(savedSession);
+        initialLocation.setLatitude(request.getLatitude());
+        initialLocation.setLongitude(request.getLongitude());
+        locationRepository.save(initialLocation);
+
+        return toResponse(savedSession);
     }
 
     // End duty

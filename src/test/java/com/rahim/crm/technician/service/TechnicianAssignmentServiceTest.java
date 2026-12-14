@@ -41,6 +41,7 @@ class TechnicianAssignmentServiceTest {
     @Mock private ComplaintRepository complaintRepository;
     @Mock private ComplaintHistoryRepository historyRepository;
     @Mock private UserRepository userRepository;
+    @Mock private TechnicianEligibilityService eligibilityService;
 
     @InjectMocks
     private TechnicianAssignmentService assignmentService;
@@ -117,8 +118,7 @@ class TechnicianAssignmentServiceTest {
         assignment.setResponseDeadline(LocalDateTime.now().minusSeconds(10));
         when(assignmentRepository.findByIdForUpdate(77L)).thenReturn(Optional.of(assignment));
         when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(assignmentRepository.findAllByComplaint_IdOrderByAssignedAtAsc(100L)).thenReturn(List.of(assignment));
-        when(userRepository.findAllByBranch_IdAndRole(10L, Role.TECHNICIAN)).thenReturn(List.of());
+        when(eligibilityService.findEligibleTechnicians(complaint)).thenReturn(List.of());
 
         TechnicianAssignment result = assignmentService.acceptAssignment(77L, 30L);
 
@@ -130,8 +130,7 @@ class TechnicianAssignmentServiceTest {
     void rejectAssignment_marksRejectedAndRetriesNextTechnician() {
         when(assignmentRepository.findByIdForUpdate(77L)).thenReturn(Optional.of(assignment));
         when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(assignmentRepository.findAllByComplaint_IdOrderByAssignedAtAsc(100L)).thenReturn(List.of(assignment));
-        when(userRepository.findAllByBranch_IdAndRole(10L, Role.TECHNICIAN)).thenReturn(List.of());
+        when(eligibilityService.findEligibleTechnicians(complaint)).thenReturn(List.of());
 
         TechnicianAssignment result = assignmentService.rejectAssignment(77L, 30L);
 
@@ -142,38 +141,20 @@ class TechnicianAssignmentServiceTest {
 
     @Test
     void createAssignmentOffer_selectsNearestEligibleTechnician() {
-        User farTech = new User();
-        ReflectionTestUtils.setField(farTech, "id", 31L);
-        farTech.setName("Far Tech");
-        farTech.setRole(Role.TECHNICIAN);
-        farTech.setBranch(branch);
-        farTech.setEnabled(true);
-
-        TechnicianDutySession farSession = new TechnicianDutySession();
-        ReflectionTestUtils.setField(farSession, "id", 6L);
-
         TechnicianLocation nearLoc = new TechnicianLocation();
         nearLoc.setLatitude(23.8105);
         nearLoc.setLongitude(90.4105);
         nearLoc.setRecordedAt(LocalDateTime.now().minusSeconds(10));
 
-        TechnicianLocation farLoc = new TechnicianLocation();
-        farLoc.setLatitude(23.9000);
-        farLoc.setLongitude(90.5000);
-        farLoc.setRecordedAt(LocalDateTime.now().minusSeconds(10));
+        TechnicianCandidate candidate = new TechnicianCandidate(technician, dutySession, nearLoc, 0.08);
 
         when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
         when(assignmentRepository.existsByComplaint_IdAndStatus(100L, AssignmentStatus.PENDING)).thenReturn(false);
-        when(assignmentRepository.findAllByComplaint_IdOrderByAssignedAtAsc(100L)).thenReturn(List.of());
-        when(userRepository.findAllByBranch_IdAndRole(10L, Role.TECHNICIAN)).thenReturn(List.of(farTech, technician));
+        when(eligibilityService.findEligibleTechnicians(complaint)).thenReturn(List.of(candidate));
         when(complaintRepository.existsByAssignedTechnician_IdAndStatusNotIn(any(), anyList())).thenReturn(false);
         when(assignmentRepository.existsByTechnician_IdAndStatus(any(), eq(AssignmentStatus.PENDING))).thenReturn(false);
-        when(dutySessionRepository.findFirstByTechnician_IdAndStatus(31L, TechnicianDutySession.DutyStatus.ACTIVE))
-                .thenReturn(Optional.of(farSession));
         when(dutySessionRepository.findFirstByTechnician_IdAndStatus(30L, TechnicianDutySession.DutyStatus.ACTIVE))
                 .thenReturn(Optional.of(dutySession));
-        when(locationRepository.findFirstByTechnician_IdAndDutySession_IdOrderByRecordedAtDesc(31L, 6L))
-                .thenReturn(Optional.of(farLoc));
         when(locationRepository.findFirstByTechnician_IdAndDutySession_IdOrderByRecordedAtDesc(30L, 5L))
                 .thenReturn(Optional.of(nearLoc));
         when(userRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(technician));
@@ -191,8 +172,7 @@ class TechnicianAssignmentServiceTest {
         assignment.setResponseDeadline(LocalDateTime.now().minusSeconds(30));
         when(assignmentRepository.findByIdForUpdate(77L)).thenReturn(Optional.of(assignment));
         when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(assignmentRepository.findAllByComplaint_IdOrderByAssignedAtAsc(100L)).thenReturn(List.of(assignment));
-        when(userRepository.findAllByBranch_IdAndRole(10L, Role.TECHNICIAN)).thenReturn(List.of());
+        when(eligibilityService.findEligibleTechnicians(complaint)).thenReturn(List.of());
 
         assignmentService.expireAssignment(77L);
 
@@ -209,5 +189,18 @@ class TechnicianAssignmentServiceTest {
 
         assertEquals(AssignmentStatus.PENDING, assignment.getStatus());
         verify(assignmentRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void acceptAssignment_complaintAlreadyAssigned_throwsIllegalState() {
+        User otherTech = new User();
+        ReflectionTestUtils.setField(otherTech, "id", 99L);
+        complaint.setAssignedTechnician(otherTech);
+
+        when(assignmentRepository.findByIdForUpdate(77L)).thenReturn(Optional.of(assignment));
+        when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
+
+        assertThrows(IllegalStateException.class, () -> assignmentService.acceptAssignment(77L, 30L));
+        assertEquals(AssignmentStatus.PENDING, assignment.getStatus());
     }
 }

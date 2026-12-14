@@ -2,17 +2,19 @@
 package com.rahim.crm.customer.service;
 
 import com.rahim.crm.complaint.dto.RepairRecordResponse;
-import com.rahim.crm.complaint.repository.RepairRecordRepository;
+import com.rahim.crm.repair.repository.RepairRecordRepository;
 import com.rahim.crm.customer.dto.CustomerResponse;
 import com.rahim.crm.customer.dto.RegisterProductRequest;
 import com.rahim.crm.customer.dto.RegisteredProductResponse;
+import com.rahim.crm.customer.dto.CustomerUpdateRequest;
 import com.rahim.crm.customer.entity.Customer;
+import com.rahim.crm.customer.entity.RegisteredProduct;
 import com.rahim.crm.customer.repository.CustomerRepository;
 import com.rahim.crm.customer.repository.RegisteredProductRepository;
-import com.rahim.crm.customer.entity.RegisteredProduct;
+
 import java.time.LocalDate;
 import java.util.List;
-import com.rahim.crm.customer.dto.CustomerUpdateRequest;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,7 +64,6 @@ public class CustomerPortalService {
         );
     }
 
-
     @Transactional
     public CustomerResponse updateMyProfile(
             Long userId,
@@ -75,6 +76,7 @@ public class CustomerPortalService {
                 ));
 
         String phone = request.getPhone().trim();
+
         String email = request.getEmail() == null
                 ? null
                 : request.getEmail().trim().toLowerCase();
@@ -83,7 +85,6 @@ public class CustomerPortalService {
             email = null;
         }
 
-        // Check whether another customer uses this phone.
         if (customerRepository.existsByPhoneAndIdNot(
                 phone, customer.getId())) {
 
@@ -93,7 +94,6 @@ public class CustomerPortalService {
             );
         }
 
-        // Check email only when provided.
         if (email != null &&
                 customerRepository.existsByEmailIgnoreCaseAndIdNot(
                         email, customer.getId())) {
@@ -113,7 +113,6 @@ public class CustomerPortalService {
 
         return mapToResponse(updatedCustomer);
     }
-
 
     @Transactional(readOnly = true)
     public List<RegisteredProductResponse> getMyProducts(Long userId) {
@@ -138,6 +137,7 @@ public class CustomerPortalService {
                 ));
 
         String serialNumber = request.getSerialNumber().trim();
+
         if (registeredProductRepository.existsBySerialNumber(serialNumber)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -153,30 +153,45 @@ public class CustomerPortalService {
         product.setPurchaseDate(request.getPurchaseDate());
         product.setWarrantyExpiryDate(request.getWarrantyExpiryDate());
 
-        return mapToProductResponse(registeredProductRepository.save(product));
+        return mapToProductResponse(
+                registeredProductRepository.save(product)
+        );
     }
 
     @Transactional(readOnly = true)
     public List<RepairRecordResponse> getMyRepairHistory(Long userId) {
+
         return repairRecordRepository
                 .findAllByComplaint_Customer_User_IdOrderByServiceDateDesc(userId)
                 .stream()
                 .map(record -> new RepairRecordResponse(
                         record.getId(),
+                        record.getRepairNumber(),
+
                         record.getComplaint().getId(),
                         record.getComplaint().getComplaintNumber(),
+
                         record.getTechnician().getId(),
                         record.getTechnician().getName(),
+
+                        record.getBranch().getId(),
+                        record.getBranch().getName(),
+
                         record.getDiagnosis(),
-                        record.getPartsUsed(),
                         record.getRepairNotes(),
+
+                        record.getStatus(),
                         record.isWarrantyCovered(),
-                        record.getServiceDate()
+
+                        record.getServiceDate(),
+                        record.getCompletedAt()
                 ))
                 .toList();
     }
 
-    private RegisteredProductResponse mapToProductResponse(RegisteredProduct product) {
+    private RegisteredProductResponse mapToProductResponse(
+            RegisteredProduct product) {
+
         String warrantyStatus;
 
         if (product.getWarrantyExpiryDate() == null) {
@@ -198,5 +213,4 @@ public class CustomerPortalService {
                 product.getCreatedAt()
         );
     }
-
 }

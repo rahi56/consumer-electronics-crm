@@ -2,27 +2,32 @@
 package com.rahim.crm.technician.service;
 
 import com.rahim.crm.Security.CustomUserPrincipal;
+import com.rahim.crm.auth.UserRepository;
 import com.rahim.crm.branch.entity.Branch;
 import com.rahim.crm.branch.repository.BranchRepository;
 import com.rahim.crm.entity.Role;
 import com.rahim.crm.entity.User;
-import com.rahim.crm.auth.UserRepository;
 import com.rahim.crm.technician.dto.TechnicianCreateResponse;
 import com.rahim.crm.technician.dto.TechnicianRequest;
 import com.rahim.crm.technician.dto.TechnicianResponse;
 import com.rahim.crm.technician.dto.TechnicianUpdateRequest;
+import com.rahim.crm.technician.entity.Technician;
 import com.rahim.crm.technician.repository.TechnicianRepository;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
 
 @Service
 public class TechnicianService {
@@ -90,54 +95,86 @@ public class TechnicianService {
                     "Cannot assign technician to an inactive branch.");
         }
 
-        if (technicianRepository.existsByUsernameIgnoreCase(
-                request.getUsername())) {
-            throw new IllegalArgumentException(
+        String name = request.getName().trim();
+        String username = request.getUsername().trim();
+        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        String phone = trimOrEmpty(request.getPhone());
+        String address = trimOrEmpty(request.getAddress());
+        String city = trimOrEmpty(request.getCity());
+        String state = trimOrEmpty(request.getState());
+        String zip = trimOrEmpty(request.getZip());
+
+        if (userRepository.existsByUsernameIgnoreCase(username)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
                     "Username already exists.");
         }
 
-        if (technicianRepository.existsByEmailIgnoreCase(
-                request.getEmail())) {
-            throw new IllegalArgumentException(
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
                     "Email already exists.");
         }
 
         String temporaryPassword = generateTemporaryPassword();
 
-        User technician = new User();
+        // 1. Create authentication account.
+        User user = new User();
 
-        technician.setName(request.getName());
-        technician.setUsername(request.getUsername());
-        technician.setEmail(request.getEmail());
-        technician.setPassword(
+        user.setName(name);
+        user.setUsername(username);
+        user.setEmail(email);
+        user.setPassword(
                 passwordEncoder.encode(temporaryPassword));
+        user.setPhone(phone);
+        user.setAddress(address);
+        user.setCity(city);
+        user.setState(state);
+        user.setZip(zip);
 
-        technician.setPhone(request.getPhone());
-        technician.setAddress(request.getAddress());
-        technician.setCity(request.getCity());
-        technician.setState(request.getState());
-        technician.setZip(request.getZip());
+        user.setRole(Role.TECHNICIAN);
 
-        technician.setRole(Role.TECHNICIAN);
-        technician.setBranch(branch);
-        technician.setEnabled(true);
-        technician.setMustChangePassword(true);
+        // Keep User.branch synchronized with Technician.branch
+        // for existing duty and assignment workflows.
+        user.setBranch(branch);
 
-        technician = technicianRepository.saveAndFlush(technician);
+        user.setEnabled(true);
+        user.setMustChangePassword(true);
 
+        user = userRepository.saveAndFlush(user);
+
+        // 2. Create technician profile with a temporary unique technicianId
+        // so NOT NULL / UNIQUE constraints are satisfied before ID generation.
+        Technician profile = new Technician();
+
+        profile.setUser(user);
+        profile.setBranch(branch);
+        profile.setTechnicianId("TEMP-" + UUID.randomUUID());
+
+        profile.setPhone(phone);
+        profile.setAddress(address);
+        profile.setCity(city);
+        profile.setState(state);
+        profile.setZip(zip);
+
+        profile = technicianRepository.saveAndFlush(profile);
+
+        // 3. Generate profile technician ID and sync to User.
         String technicianId =
-                String.format("TECH-%06d", technician.getId());
+                String.format("TECH-%06d", profile.getId());
 
-        technician.setTechnicianId(technicianId);
+        profile.setTechnicianId(technicianId);
+        user.setTechnicianId(technicianId);
 
-        technician = technicianRepository.save(technician);
+        userRepository.save(user);
+        profile = technicianRepository.save(profile);
 
         return new TechnicianCreateResponse(
-                technician.getId(),
-                technician.getTechnicianId(),
-                technician.getName(),
-                technician.getUsername(),
-                technician.getEmail(),
+                profile.getId(),
+                profile.getTechnicianId(),
+                user.getName(),
+                user.getUsername(),
+                user.getEmail(),
                 temporaryPassword,
                 branch.getId(),
                 branch.getName()
@@ -158,11 +195,8 @@ public class TechnicianService {
 
         ensureCanAccessBranch(branch);
 
-        List<User> technicians =
-                technicianRepository.findAllByBranch_IdAndRole(
-                        branchId,
-                        Role.TECHNICIAN
-                );
+        List<Technician> technicians =
+                technicianRepository.findAllByBranch_Id(branchId);
 
         return technicians.stream()
                 .map(this::mapToResponse)
@@ -177,7 +211,7 @@ public class TechnicianService {
     public TechnicianResponse getTechnicianById(
             Long technicianId) {
 
-        User technician = findTechnician(technicianId);
+        Technician technician = findTechnician(technicianId);
 
         ensureCanManageTechnician(technician);
 
@@ -193,20 +227,26 @@ public class TechnicianService {
             Long technicianId,
             TechnicianUpdateRequest request) {
 
-        User technician = findTechnician(technicianId);
+        Technician profile = findTechnician(technicianId);
 
-        ensureCanManageTechnician(technician);
+        ensureCanManageTechnician(profile);
 
-        technician.setName(request.getName());
-        technician.setPhone(request.getPhone());
-        technician.setAddress(request.getAddress());
-        technician.setCity(request.getCity());
-        technician.setState(request.getState());
-        technician.setZip(request.getZip());
+        User user = profile.getUser();
 
-        technician = technicianRepository.save(technician);
+        // Authentication account data.
+        user.setName(request.getName());
 
-        return mapToResponse(technician);
+        // Technician profile data.
+        profile.setPhone(request.getPhone());
+        profile.setAddress(request.getAddress());
+        profile.setCity(request.getCity());
+        profile.setState(request.getState());
+        profile.setZip(request.getZip());
+
+        userRepository.save(user);
+        profile = technicianRepository.save(profile);
+
+        return mapToResponse(profile);
     }
 
     // =====================================================
@@ -217,15 +257,16 @@ public class TechnicianService {
     public TechnicianResponse deactivateTechnician(
             Long technicianId) {
 
-        User technician = findTechnician(technicianId);
+        Technician profile = findTechnician(technicianId);
 
-        ensureCanManageTechnician(technician);
+        ensureCanManageTechnician(profile);
 
-        technician.setEnabled(false);
+        User user = profile.getUser();
+        user.setEnabled(false);
 
-        technician = technicianRepository.save(technician);
+        userRepository.save(user);
 
-        return mapToResponse(technician);
+        return mapToResponse(profile);
     }
 
     // =====================================================
@@ -236,22 +277,26 @@ public class TechnicianService {
     public TechnicianResponse activateTechnician(
             Long technicianId) {
 
-        User technician = findTechnician(technicianId);
+        Technician profile = findTechnician(technicianId);
 
-        ensureCanManageTechnician(technician);
+        ensureCanManageTechnician(profile);
 
-        if (technician.getBranch() == null ||
-                !technician.getBranch().isActive()) {
+        Branch branch = profile.getBranch();
 
+        if (branch == null || !branch.isActive()) {
             throw new IllegalArgumentException(
                     "Cannot activate a technician assigned to an inactive branch.");
         }
 
-        technician.setEnabled(true);
+        User user = profile.getUser();
 
-        technician = technicianRepository.save(technician);
+        // Keep branch synchronized.
+        user.setBranch(branch);
+        user.setEnabled(true);
 
-        return mapToResponse(technician);
+        userRepository.save(user);
+
+        return mapToResponse(profile);
     }
 
     // =====================================================
@@ -271,7 +316,7 @@ public class TechnicianService {
                     "Only ADMIN can reassign technicians.");
         }
 
-        User technician = findTechnician(technicianId);
+        Technician profile = findTechnician(technicianId);
 
         Branch newBranch = branchRepository.findById(newBranchId)
                 .orElseThrow(() ->
@@ -282,11 +327,17 @@ public class TechnicianService {
                     "Cannot assign technician to an inactive branch.");
         }
 
-        technician.setBranch(newBranch);
+        // Update profile branch.
+        profile.setBranch(newBranch);
 
-        technician = technicianRepository.save(technician);
+        // Keep existing assignment/duty workflows compatible.
+        User user = profile.getUser();
+        user.setBranch(newBranch);
 
-        return mapToResponse(technician);
+        userRepository.save(user);
+        profile = technicianRepository.save(profile);
+
+        return mapToResponse(profile);
     }
 
     // =====================================================
@@ -338,49 +389,45 @@ public class TechnicianService {
                 "You do not have permission to access this branch.");
     }
 
-    private void ensureCanManageTechnician(User technician) {
+    private void ensureCanManageTechnician(Technician technician) {
 
-        if (technician.getRole() != Role.TECHNICIAN) {
+        if (technician.getUser() == null ||
+                technician.getUser().getRole() != Role.TECHNICIAN) {
+
             throw new IllegalArgumentException(
-                    "The requested user is not a technician.");
+                    "The requested profile is not linked to a technician account.");
         }
 
         ensureCanAccessBranch(technician.getBranch());
     }
 
-    private User findTechnician(Long technicianId) {
+    private Technician findTechnician(Long technicianId) {
 
-        User technician = technicianRepository.findById(technicianId)
+        return technicianRepository.findById(technicianId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
                                 "Technician not found."));
-
-        if (technician.getRole() != Role.TECHNICIAN) {
-            throw new IllegalArgumentException(
-                    "The requested user is not a technician.");
-        }
-
-        return technician;
     }
 
     // =====================================================
     // RESPONSE MAPPER
     // =====================================================
 
-    private TechnicianResponse mapToResponse(User technician) {
+    private TechnicianResponse mapToResponse(Technician profile) {
 
-        Branch branch = technician.getBranch();
+        User user = profile.getUser();
+        Branch branch = profile.getBranch();
 
         return new TechnicianResponse(
-                technician.getId(),
-                technician.getTechnicianId(),
-                technician.getName(),
-                technician.getUsername(),
-                technician.getEmail(),
-                technician.getPhone(),
+                profile.getId(),
+                profile.getTechnicianId(),
+                user.getName(),
+                user.getUsername(),
+                user.getEmail(),
+                profile.getPhone(),
                 branch != null ? branch.getId() : null,
                 branch != null ? branch.getName() : null,
-                technician.isEnabled()
+                user.isEnabled()
         );
     }
 
@@ -407,4 +454,11 @@ public class TechnicianService {
 
         return password.toString();
     }
+
+
+
+    private String trimOrEmpty(String value) {
+        return value == null ? "" : value.trim();
+    }
+
 }

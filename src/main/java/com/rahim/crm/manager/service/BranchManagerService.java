@@ -1,18 +1,20 @@
 
-package com.rahim.crm.branch.service;
+package com.rahim.crm.manager.service;
 
 import com.rahim.crm.auth.UserRepository;
-import com.rahim.crm.branch.dto.BranchManagerRequest;
-import com.rahim.crm.branch.dto.BranchManagerResponse;
-import com.rahim.crm.branch.dto.BranchManagerUpdateRequest;
+import com.rahim.crm.manager.dto.BranchManagerRequest;
+import com.rahim.crm.manager.dto.BranchManagerResponse;
+import com.rahim.crm.manager.dto.BranchManagerUpdateRequest;
 import com.rahim.crm.branch.entity.Branch;
 import com.rahim.crm.branch.repository.BranchRepository;
 import com.rahim.crm.entity.Role;
 import com.rahim.crm.entity.User;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -89,16 +91,16 @@ public class BranchManagerService {
     }
 
     // ADMIN views enabled managers waiting for branch assignment.
+
     @Transactional(readOnly = true)
     public List<BranchManagerResponse> getUnassignedManagers() {
 
-        return userRepository.findAllByBranchIsNullAndRoleAndEnabledTrue(
-                        Role.BRANCH_MANAGER
-                )
+        return userRepository.findAllByBranchIsNullAndRole(Role.BRANCH_MANAGER)
                 .stream()
                 .map(this::mapToResponse)
                 .toList();
     }
+
 
     @Transactional(readOnly = true)
     public BranchManagerResponse getManagerById(Long managerId) {
@@ -112,7 +114,11 @@ public class BranchManagerService {
     @Transactional
     public BranchManagerResponse deactivateManager(Long managerId) {
 
-        User manager = findManager(managerId);
+        User manager = findManagerForUpdate(managerId);
+
+        if (!manager.isEnabled()) {
+            return mapToResponse(manager);
+        }
 
         manager.setEnabled(false);
 
@@ -123,12 +129,14 @@ public class BranchManagerService {
     @Transactional
     public BranchManagerResponse activateManager(Long managerId) {
 
-        User manager = findManager(managerId);
+        // Lock the manager row first.
+        User manager = findManagerForUpdate(managerId);
 
         if (manager.isEnabled()) {
             return mapToResponse(manager);
         }
 
+        // Lock the assigned branch.
         if (manager.getBranch() != null) {
 
             Branch branch = lockActiveBranch(manager.getBranch().getId());
@@ -144,12 +152,14 @@ public class BranchManagerService {
         return mapToResponse(userRepository.save(manager));
     }
 
+    // ADMIN updates manager profile information.
     @Transactional
     public BranchManagerResponse updateManager(
             Long managerId,
             BranchManagerUpdateRequest request) {
 
-        User manager = findManager(managerId);
+        // Lock the manager row before updating profile information.
+        User manager = findManagerForUpdate(managerId);
 
         manager.setName(request.getName());
         manager.setPhone(request.getPhone());
@@ -167,13 +177,15 @@ public class BranchManagerService {
             Long managerId,
             Long newBranchId) {
 
-        User manager = findManager(managerId);
+        // Lock the manager row first.
+        User manager = findManagerForUpdate(managerId);
 
         if (!manager.isEnabled()) {
             throw new IllegalArgumentException(
                     "Cannot assign a disabled manager. Activate the manager first.");
         }
 
+        // Lock the destination branch.
         Branch newBranch = lockActiveBranch(newBranchId);
 
         if (manager.getBranch() != null
@@ -197,16 +209,16 @@ public class BranchManagerService {
     @Transactional
     public BranchManagerResponse unassignManager(Long managerId) {
 
-        User manager = findManager(managerId);
+        // Lock the manager row first.
+        User manager = findManagerForUpdate(managerId);
 
         if (manager.getBranch() == null) {
             throw new IllegalArgumentException(
                     "Manager is already unassigned.");
         }
 
-        Branch oldBranch = branchRepository.findByIdForUpdate(
-                        manager.getBranch().getId()
-                )
+        // Lock the current branch.
+        branchRepository.findByIdForUpdate(manager.getBranch().getId())
                 .orElseThrow(() ->
                         new IllegalArgumentException("Branch not found."));
 
@@ -215,6 +227,7 @@ public class BranchManagerService {
         return mapToResponse(userRepository.save(manager));
     }
 
+    // Find a manager without acquiring a write lock.
     private User findManager(Long managerId) {
 
         User manager = userRepository.findById(managerId)
@@ -229,6 +242,22 @@ public class BranchManagerService {
         return manager;
     }
 
+    // Find and lock a manager before modifying the record.
+    private User findManagerForUpdate(Long managerId) {
+
+        User manager = userRepository.findByIdForUpdate(managerId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Manager not found."));
+
+        if (manager.getRole() != Role.BRANCH_MANAGER) {
+            throw new IllegalArgumentException(
+                    "The requested user is not a Branch Manager.");
+        }
+
+        return manager;
+    }
+
+    // Find and lock an active branch.
     private Branch lockActiveBranch(Long branchId) {
 
         Branch branch = branchRepository.findByIdForUpdate(branchId)
@@ -243,6 +272,7 @@ public class BranchManagerService {
         return branch;
     }
 
+    // Ensure that a branch has no other enabled manager.
     private void ensureBranchHasNoEnabledManager(
             Long branchId,
             Long excludedManagerId) {
@@ -257,12 +287,15 @@ public class BranchManagerService {
         if (existingManager != null
                 && !existingManager.getId().equals(excludedManagerId)) {
 
-            throw new IllegalArgumentException(
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
                     "This branch already has an enabled manager. "
-                            + "Unassign the existing manager first.");
+                            + "Unassign the existing manager first."
+            );
         }
     }
 
+    // Convert User entity to response DTO.
     private BranchManagerResponse mapToResponse(User manager) {
 
         Branch branch = manager.getBranch();

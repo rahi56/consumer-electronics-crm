@@ -17,17 +17,24 @@ import com.rahim.crm.complaint.entity.Complaint;
 import com.rahim.crm.complaint.entity.ComplaintActionType;
 import com.rahim.crm.complaint.entity.ComplaintHistory;
 import com.rahim.crm.complaint.entity.ComplaintStatus;
-import com.rahim.crm.complaint.entity.RepairRecord;
 
 import com.rahim.crm.complaint.repository.ComplaintHistoryRepository;
 import com.rahim.crm.complaint.repository.ComplaintRepository;
-import com.rahim.crm.complaint.repository.RepairRecordRepository;
 
 import com.rahim.crm.customer.entity.Customer;
 import com.rahim.crm.customer.repository.CustomerRepository;
 
 import com.rahim.crm.entity.Role;
 import com.rahim.crm.entity.User;
+
+import com.rahim.crm.repair.dto.RepairPartUsageRequest;
+import com.rahim.crm.repair.dto.RepairPartUsageResponse;
+import com.rahim.crm.repair.entity.RepairPartUsage;
+import com.rahim.crm.repair.entity.RepairRecord;
+import com.rahim.crm.repair.entity.RepairStatus;
+import com.rahim.crm.repair.repository.RepairPartUsageRepository;
+import com.rahim.crm.repair.repository.RepairRecordRepository;
+
 import com.rahim.crm.technician.dto.TechnicianAssignmentResponse;
 import com.rahim.crm.technician.entity.TechnicianAssignment;
 import com.rahim.crm.technician.entity.TechnicianAssignment.AssignmentStatus;
@@ -58,6 +65,7 @@ public class ComplaintService {
     private final TechnicianDutySessionRepository dutySessionRepository;
     private final TechnicianAssignmentService technicianAssignmentService;
     private final RepairRecordRepository repairRecordRepository;
+    private final RepairPartUsageRepository repairPartUsageRepository;
 
     public ComplaintService(
             ComplaintRepository complaintRepository,
@@ -68,7 +76,8 @@ public class ComplaintService {
             TechnicianAssignmentRepository assignmentRepository,
             TechnicianDutySessionRepository dutySessionRepository,
             TechnicianAssignmentService technicianAssignmentService,
-            RepairRecordRepository repairRecordRepository
+            RepairRecordRepository repairRecordRepository,
+            RepairPartUsageRepository repairPartUsageRepository
     ) {
         this.complaintRepository = complaintRepository;
         this.historyRepository = historyRepository;
@@ -79,9 +88,13 @@ public class ComplaintService {
         this.dutySessionRepository = dutySessionRepository;
         this.technicianAssignmentService = technicianAssignmentService;
         this.repairRecordRepository = repairRecordRepository;
+        this.repairPartUsageRepository = repairPartUsageRepository;
     }
 
-    // Create a new complaint and automatically assign branch and manager
+    // =========================================================
+    // CUSTOMER WORKFLOW
+    // =========================================================
+
     @Transactional
     public ComplaintResponse createComplaint(
             Long userId,
@@ -97,11 +110,9 @@ public class ComplaintService {
         complaint.setDescription(request.getDescription().trim());
         complaint.setStatus(ComplaintStatus.OPEN);
 
-        // Save customer's service location
         complaint.setServiceLatitude(request.getLatitude());
         complaint.setServiceLongitude(request.getLongitude());
 
-        // Find nearest eligible branch and its manager
         assignNearestBranchAndManager(complaint);
 
         Complaint saved = complaintRepository.saveAndFlush(complaint);
@@ -113,14 +124,11 @@ public class ComplaintService {
                 "Complaint submitted by customer"
         );
 
-        // Attempt automatic technician assignment; if none is eligible,
-        // the complaint remains unassigned in the branch manager's queue.
         technicianAssignmentService.createAssignmentOffer(saved.getId());
 
         return mapToResponse(saved);
     }
 
-    // Find nearest active branch with an enabled branch manager
     private void assignNearestBranchAndManager(Complaint complaint) {
 
         List<Branch> activeBranches = branchRepository.findByActiveTrue();
@@ -132,7 +140,10 @@ public class ComplaintService {
 
         for (Branch branch : activeBranches) {
 
-            // Find an enabled branch manager
+            if (!branch.isActive() || !hasValidCoordinates(branch.getLatitude(), branch.getLongitude())) {
+                continue;
+            }
+
             User manager = userRepository
                     .findFirstByBranch_IdAndRoleAndEnabledTrue(
                             branch.getId(),
@@ -140,7 +151,6 @@ public class ComplaintService {
                     )
                     .orElse(null);
 
-            // Skip branches without an enabled manager
             if (manager == null) {
                 continue;
             }
@@ -153,14 +163,12 @@ public class ComplaintService {
             );
 
             if (distance < shortestDistance) {
-
                 shortestDistance = distance;
                 nearestBranch = branch;
                 nearestManager = manager;
             }
         }
 
-        // No eligible branch found
         if (nearestBranch == null) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -168,19 +176,25 @@ public class ComplaintService {
             );
         }
 
-        // Assign branch and manager
         complaint.setBranch(nearestBranch);
         complaint.setAssignedManager(nearestManager);
     }
 
-    // Calculate distance between two geographic coordinates using Haversine formula
+    private boolean hasValidCoordinates(Double latitude, Double longitude) {
+        return latitude != null
+                && longitude != null
+                && latitude >= -90.0
+                && latitude <= 90.0
+                && longitude >= -180.0
+                && longitude <= 180.0;
+    }
+
     private double calculateDistance(
             double latitude1,
             double longitude1,
             double latitude2,
             double longitude2
     ) {
-
         final double EARTH_RADIUS_KM = 6371.0;
 
         double lat1 = Math.toRadians(latitude1);
@@ -209,10 +223,8 @@ public class ComplaintService {
         return EARTH_RADIUS_KM * c;
     }
 
-    // View customer's complaints
     @Transactional(readOnly = true)
     public List<ComplaintResponse> getMyComplaints(Long userId) {
-
         return complaintRepository
                 .findByCustomer_User_IdOrderByCreatedAtDesc(userId)
                 .stream()
@@ -220,7 +232,6 @@ public class ComplaintService {
                 .toList();
     }
 
-    // Reopen a resolved or closed complaint
     @Transactional
     public ComplaintResponse reopenComplaint(
             Long userId,
@@ -262,7 +273,6 @@ public class ComplaintService {
         return mapToResponse(saved);
     }
 
-    // Customer confirms resolution and closes complaint
     @Transactional
     public ComplaintResponse closeCustomerComplaint(
             Long userId,
@@ -293,7 +303,6 @@ public class ComplaintService {
         return mapToResponse(saved);
     }
 
-    // Appeal a resolved or closed complaint
     @Transactional
     public ComplaintResponse appealComplaint(
             Long userId,
@@ -330,7 +339,6 @@ public class ComplaintService {
         return mapToResponse(saved);
     }
 
-    // View history of a customer's complaint
     @Transactional(readOnly = true)
     public List<ComplaintHistoryResponse> getComplaintHistory(
             Long userId,
@@ -345,9 +353,7 @@ public class ComplaintService {
                 .toList();
     }
 
-    // Find customer using authenticated user ID
     private Customer getCustomer(Long userId) {
-
         return customerRepository.findByUser_Id(userId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -355,7 +361,6 @@ public class ComplaintService {
                 ));
     }
 
-    // Verify complaint ownership
     private Complaint getCustomerComplaint(
             Long complaintId,
             Long userId
@@ -368,7 +373,10 @@ public class ComplaintService {
                 ));
     }
 
-    // Save an event in complaint history
+    // =========================================================
+    // COMPLAINT HISTORY
+    // =========================================================
+
     private void saveHistory(
             Complaint complaint,
             User performedBy,
@@ -396,7 +404,6 @@ public class ComplaintService {
         historyRepository.save(history);
     }
 
-    // Generate complaint reference number
     private String generateComplaintNumber() {
         return "CMP-" + UUID.randomUUID()
                 .toString()
@@ -404,8 +411,6 @@ public class ComplaintService {
                 .toUpperCase();
     }
 
-
-    // Map complaint entity to response DTO
     private ComplaintResponse mapToResponse(Complaint complaint) {
 
         return new ComplaintResponse(
@@ -416,19 +421,16 @@ public class ComplaintService {
                 complaint.getStatus(),
                 complaint.getResolutionNotes(),
 
-                // Branch
                 complaint.getBranch() != null
                         ? complaint.getBranch().getId() : null,
                 complaint.getBranch() != null
                         ? complaint.getBranch().getName() : null,
 
-                // Manager
                 complaint.getAssignedManager() != null
                         ? complaint.getAssignedManager().getId() : null,
                 complaint.getAssignedManager() != null
                         ? complaint.getAssignedManager().getName() : null,
 
-                // Technician
                 complaint.getAssignedTechnician() != null
                         ? complaint.getAssignedTechnician().getId() : null,
                 complaint.getAssignedTechnician() != null
@@ -441,7 +443,6 @@ public class ComplaintService {
         );
     }
 
-    // Map history entity to response DTO
     private ComplaintHistoryResponse mapToHistoryResponse(
             ComplaintHistory history
     ) {
@@ -455,7 +456,10 @@ public class ComplaintService {
         );
     }
 
-    // View complaints assigned to the authenticated branch manager
+    // =========================================================
+    // BRANCH MANAGER WORKFLOW
+    // =========================================================
+
     @Transactional(readOnly = true)
     public Page<ComplaintResponse> getManagerComplaints(
             Long managerId,
@@ -466,7 +470,6 @@ public class ComplaintService {
                 .map(this::mapToResponse);
     }
 
-    // View unassigned complaints for the authenticated branch manager (paginated)
     @Transactional(readOnly = true)
     public Page<ComplaintResponse> getUnassignedManagerComplaints(
             Long managerId,
@@ -480,7 +483,6 @@ public class ComplaintService {
                 .map(this::mapToResponse);
     }
 
-    // View assignment offers for a complaint owned by the branch manager
     @Transactional(readOnly = true)
     public List<TechnicianAssignmentResponse> getComplaintOffers(
             Long managerId,
@@ -507,7 +509,6 @@ public class ComplaintService {
                 .toList();
     }
 
-    // View complaint history for a complaint owned by the branch manager
     @Transactional(readOnly = true)
     public List<ComplaintHistoryResponse> getManagerComplaintHistory(
             Long managerId,
@@ -534,7 +535,6 @@ public class ComplaintService {
                 .toList();
     }
 
-    // Reassign a technician to a complaint (manager override)
     @Transactional
     public ComplaintResponse reassignTechnician(
             Long managerId,
@@ -544,7 +544,23 @@ public class ComplaintService {
         return assignTechnicianInternal(managerId, complaintId, technicianId, true);
     }
 
-    // Assign a technician to a complaint (manual manager assignment)
+    @Transactional
+    public TechnicianAssignmentResponse autoAssignNearestTechnician(
+            Long managerId,
+            Long complaintId
+    ) {
+        getManagerOwnedComplaint(managerId, complaintId);
+
+        TechnicianAssignment assignment = technicianAssignmentService
+                .createAssignmentOffer(complaintId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "No eligible on-duty technician with a fresh GPS location is currently available"
+                ));
+
+        return technicianAssignmentService.mapToResponse(assignment);
+    }
+
     @Transactional
     public ComplaintResponse assignTechnician(
             Long managerId,
@@ -560,18 +576,14 @@ public class ComplaintService {
             Long technicianId,
             boolean allowReassign
     ) {
-
-        // Lock the complaint to prevent concurrent auto/manual assignment races
         Complaint complaint = complaintRepository.findByIdForUpdate(complaintId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Complaint not found"
                 ));
 
-        // Verify that the complaint belongs to this manager
         if (complaint.getAssignedManager() == null
                 || !complaint.getAssignedManager().getId().equals(managerId)) {
-
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "You are not authorized to manage this complaint"
@@ -593,14 +605,12 @@ public class ComplaintService {
             );
         }
 
-        // Lock the selected technician before checking availability
         User technician = userRepository.findByIdForUpdate(technicianId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Technician not found"
                 ));
 
-        // Verify technician role
         if (technician.getRole() != Role.TECHNICIAN) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -608,7 +618,6 @@ public class ComplaintService {
             );
         }
 
-        // Verify technician is enabled
         if (!technician.isEnabled()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -616,19 +625,16 @@ public class ComplaintService {
             );
         }
 
-        // Verify technician belongs to the same branch
         if (technician.getBranch() == null
                 || complaint.getBranch() == null
                 || !technician.getBranch().getId()
                 .equals(complaint.getBranch().getId())) {
-
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Technician must belong to the complaint's branch"
             );
         }
 
-        // Verify technician is currently on active duty
         if (dutySessionRepository.findActiveSessionForUpdate(technicianId).isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -636,7 +642,6 @@ public class ComplaintService {
             );
         }
 
-        // Verify technician has no other active complaint
         if (complaintRepository.existsByAssignedTechnician_IdAndStatusNotIn(
                 technicianId,
                 List.of(ComplaintStatus.RESOLVED, ComplaintStatus.CLOSED)
@@ -647,7 +652,6 @@ public class ComplaintService {
             );
         }
 
-        // Verify technician has no pending assignment offer
         if (assignmentRepository.existsByTechnician_IdAndStatus(
                 technicianId,
                 AssignmentStatus.PENDING
@@ -658,13 +662,13 @@ public class ComplaintService {
             );
         }
 
-        // Cancel any pending automatic offer on this complaint before manual assignment
         assignmentRepository
                 .findFirstByComplaint_IdAndStatus(complaintId, AssignmentStatus.PENDING)
                 .ifPresent(pendingOffer -> {
                     pendingOffer.setStatus(AssignmentStatus.CANCELLED);
                     pendingOffer.setRespondedAt(LocalDateTime.now());
                     assignmentRepository.save(pendingOffer);
+
                     saveHistory(
                             complaint,
                             complaint.getAssignedManager(),
@@ -677,17 +681,15 @@ public class ComplaintService {
 
         User previousTech = complaint.getAssignedTechnician();
 
-        // Assign technician
         complaint.setAssignedTechnician(technician);
 
         Complaint saved = complaintRepository.save(complaint);
 
         String reason = (allowReassign && previousTech != null)
                 ? "Technician reassigned from " + previousTech.getName()
-                        + " to " + technician.getName() + " by branch manager"
+                + " to " + technician.getName() + " by branch manager"
                 : "Technician " + technician.getName() + " assigned by branch manager";
 
-        // Record technician assignment in complaint history
         saveHistory(
                 saved,
                 complaint.getAssignedManager(),
@@ -698,7 +700,9 @@ public class ComplaintService {
         return mapToResponse(saved);
     }
 
-    // ── Manager workflow: review, appeal, closure ─────────────────────────────
+    // =========================================================
+    // MANAGER REVIEW, APPEAL AND CLOSURE
+    // =========================================================
 
     @Transactional
     public ComplaintResponse reviewComplaint(
@@ -827,7 +831,9 @@ public class ComplaintService {
         return mapToResponse(saved);
     }
 
-    // ── Technician repair workflow ────────────────────────────────────────────
+    // =========================================================
+    // TECHNICIAN WORKFLOW
+    // =========================================================
 
     @Transactional(readOnly = true)
     public Page<ComplaintResponse> getTechnicianComplaints(
@@ -913,7 +919,10 @@ public class ComplaintService {
             Long complaintId,
             ResolveComplaintRequest request
     ) {
-        Complaint complaint = getTechnicianOwnedComplaint(technicianId, complaintId);
+        Complaint complaint = getTechnicianOwnedComplaint(
+                technicianId,
+                complaintId
+        );
 
         if (complaint.getStatus() != ComplaintStatus.IN_PROGRESS) {
             throw new ResponseStatusException(
@@ -922,11 +931,24 @@ public class ComplaintService {
             );
         }
 
+        LocalDateTime now = LocalDateTime.now();
+
         complaint.setStatus(ComplaintStatus.RESOLVED);
         complaint.setResolutionNotes(request.getResolutionNotes().trim());
-        complaint.setResolvedAt(LocalDateTime.now());
+        complaint.setResolvedAt(now);
 
         Complaint saved = complaintRepository.save(complaint);
+
+        repairRecordRepository
+                .findFirstByComplaint_IdAndStatusOrderByServiceDateDesc(
+                        complaintId,
+                        RepairStatus.IN_PROGRESS
+                )
+                .ifPresent(record -> {
+                    record.setStatus(RepairStatus.COMPLETED);
+                    record.setCompletedAt(now);
+                    repairRecordRepository.save(record);
+                });
 
         saveHistory(
                 saved,
@@ -938,13 +960,20 @@ public class ComplaintService {
         return mapToResponse(saved);
     }
 
+    // =========================================================
+    // REPAIR RECORD WORKFLOW
+    // =========================================================
+
     @Transactional
     public RepairRecordResponse addRepairRecord(
             Long technicianId,
             Long complaintId,
             RepairRecordRequest request
     ) {
-        Complaint complaint = getTechnicianOwnedComplaint(technicianId, complaintId);
+        Complaint complaint = getTechnicianOwnedComplaint(
+                technicianId,
+                complaintId
+        );
 
         if (complaint.getStatus() != ComplaintStatus.IN_PROGRESS) {
             throw new ResponseStatusException(
@@ -954,12 +983,23 @@ public class ComplaintService {
         }
 
         RepairRecord record = new RepairRecord();
+
+        record.setRepairNumber(
+                "REP-" + UUID.randomUUID()
+                        .toString()
+                        .substring(0, 8)
+                        .toUpperCase()
+        );
+
         record.setComplaint(complaint);
         record.setTechnician(complaint.getAssignedTechnician());
+        record.setBranch(complaint.getBranch());
+
         record.setDiagnosis(request.getDiagnosis().trim());
-        record.setPartsUsed(request.getPartsUsed() != null ? request.getPartsUsed().trim() : null);
         record.setRepairNotes(request.getRepairNotes().trim());
         record.setWarrantyCovered(request.isWarrantyCovered());
+
+        record.setStatus(RepairStatus.IN_PROGRESS);
 
         RepairRecord saved = repairRecordRepository.save(record);
 
@@ -967,7 +1007,7 @@ public class ComplaintService {
                 complaint,
                 complaint.getAssignedTechnician(),
                 ComplaintActionType.REPAIR_NOTES_ADDED,
-                "Repair record logged: " + saved.getDiagnosis()
+                "Repair record created: " + saved.getRepairNumber()
         );
 
         return mapToRepairRecordResponse(saved);
@@ -987,22 +1027,179 @@ public class ComplaintService {
                 .toList();
     }
 
-    private RepairRecordResponse mapToRepairRecordResponse(RepairRecord record) {
+    private RepairRecordResponse mapToRepairRecordResponse(
+            RepairRecord record
+    ) {
         return new RepairRecordResponse(
                 record.getId(),
+                record.getRepairNumber(),
+
                 record.getComplaint().getId(),
                 record.getComplaint().getComplaintNumber(),
+
                 record.getTechnician().getId(),
                 record.getTechnician().getName(),
+
+                record.getBranch().getId(),
+                record.getBranch().getName(),
+
                 record.getDiagnosis(),
-                record.getPartsUsed(),
                 record.getRepairNotes(),
+
+                record.getStatus(),
                 record.isWarrantyCovered(),
-                record.getServiceDate()
+
+                record.getServiceDate(),
+                record.getCompletedAt()
         );
     }
 
-    private Complaint getManagerOwnedComplaint(Long managerId, Long complaintId) {
+    // =========================================================
+    // REPAIR PART USAGE WORKFLOW
+    // =========================================================
+
+    @Transactional
+    public RepairPartUsageResponse addRepairPartUsage(
+            Long technicianId,
+            Long complaintId,
+            Long repairRecordId,
+            RepairPartUsageRequest request
+    ) {
+        Complaint complaint = getTechnicianOwnedComplaint(
+                technicianId,
+                complaintId
+        );
+
+        if (complaint.getStatus() != ComplaintStatus.IN_PROGRESS) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Parts can only be recorded while complaint is IN_PROGRESS"
+            );
+        }
+
+        RepairRecord repairRecord = getTechnicianOwnedRepairRecord(
+                technicianId,
+                complaintId,
+                repairRecordId
+        );
+
+        if (repairRecord.getStatus() != RepairStatus.IN_PROGRESS) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Parts can only be added to an IN_PROGRESS repair record"
+            );
+        }
+
+        RepairPartUsage usage = new RepairPartUsage();
+
+        usage.setRepairRecord(repairRecord);
+        usage.setPartName(request.getPartName().trim());
+        usage.setPartSku(trimToNull(request.getPartSku()));
+        usage.setSerialNumber(trimToNull(request.getSerialNumber()));
+        usage.setQuantity(request.getQuantity());
+        usage.setAction(request.getAction());
+        usage.setReason(request.getReason().trim());
+        usage.setOldPartCondition(trimToNull(request.getOldPartCondition()));
+        usage.setNewPartCondition(trimToNull(request.getNewPartCondition()));
+        usage.setWarrantyCovered(request.isWarrantyCovered());
+
+        RepairPartUsage saved = repairPartUsageRepository.save(usage);
+
+        saveHistory(
+                complaint,
+                complaint.getAssignedTechnician(),
+                ComplaintActionType.REPAIR_NOTES_ADDED,
+                "Part usage recorded: "
+                        + saved.getPartName()
+                        + " | Action: "
+                        + saved.getAction()
+                        + " | Repair: "
+                        + repairRecord.getRepairNumber()
+        );
+
+        return mapToRepairPartUsageResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RepairPartUsageResponse> getRepairPartUsages(
+            Long technicianId,
+            Long complaintId,
+            Long repairRecordId
+    ) {
+        getTechnicianOwnedComplaint(technicianId, complaintId);
+
+        getTechnicianOwnedRepairRecord(
+                technicianId,
+                complaintId,
+                repairRecordId
+        );
+
+        return repairPartUsageRepository
+                .findAllByRepairRecord_IdOrderByCreatedAtDesc(repairRecordId)
+                .stream()
+                .map(this::mapToRepairPartUsageResponse)
+                .toList();
+    }
+
+    private RepairRecord getTechnicianOwnedRepairRecord(
+            Long technicianId,
+            Long complaintId,
+            Long repairRecordId
+    ) {
+        RepairRecord record = repairRecordRepository
+                .findByIdAndComplaint_Id(repairRecordId, complaintId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Repair record not found"
+                ));
+
+        if (record.getTechnician() == null
+                || !record.getTechnician().getId().equals(technicianId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You are not authorized to access this repair record"
+            );
+        }
+
+        return record;
+    }
+
+    private RepairPartUsageResponse mapToRepairPartUsageResponse(
+            RepairPartUsage usage
+    ) {
+        return new RepairPartUsageResponse(
+                usage.getId(),
+                usage.getRepairRecord().getId(),
+                usage.getRepairRecord().getRepairNumber(),
+                usage.getPartName(),
+                usage.getPartSku(),
+                usage.getSerialNumber(),
+                usage.getQuantity(),
+                usage.getAction(),
+                usage.getReason(),
+                usage.getOldPartCondition(),
+                usage.getNewPartCondition(),
+                usage.isWarrantyCovered(),
+                usage.getCreatedAt()
+        );
+    }
+
+    private String trimToNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+
+        return value.trim();
+    }
+
+    // =========================================================
+    // OWNERSHIP AND AUTHORIZATION HELPERS
+    // =========================================================
+
+    private Complaint getManagerOwnedComplaint(
+            Long managerId,
+            Long complaintId
+    ) {
         Complaint complaint = complaintRepository.findByIdForUpdate(complaintId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -1020,7 +1217,10 @@ public class ComplaintService {
         return complaint;
     }
 
-    private Complaint getTechnicianOwnedComplaint(Long technicianId, Long complaintId) {
+    private Complaint getTechnicianOwnedComplaint(
+            Long technicianId,
+            Long complaintId
+    ) {
         Complaint complaint = complaintRepository.findByIdForUpdate(complaintId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -1037,6 +1237,4 @@ public class ComplaintService {
 
         return complaint;
     }
-
-
 }

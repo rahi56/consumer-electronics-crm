@@ -11,7 +11,7 @@ import com.rahim.crm.complaint.entity.Complaint;
 import com.rahim.crm.complaint.entity.ComplaintStatus;
 import com.rahim.crm.complaint.repository.ComplaintHistoryRepository;
 import com.rahim.crm.complaint.repository.ComplaintRepository;
-import com.rahim.crm.complaint.repository.RepairRecordRepository;
+import com.rahim.crm.repair.repository.RepairRecordRepository;
 import com.rahim.crm.customer.entity.Customer;
 import com.rahim.crm.customer.repository.CustomerRepository;
 import com.rahim.crm.entity.Role;
@@ -275,5 +275,76 @@ class ComplaintServiceTest {
 
         assertEquals(ComplaintStatus.CLOSED, response.getStatus());
         assertNotNull(response.getClosedAt());
+    }
+
+    @Test
+    void createComplaint_ignoresBranchesWithoutValidCoordsOrManagerAndSelectsNearest() {
+        Branch invalidCoordsBranch = new Branch();
+        ReflectionTestUtils.setField(invalidCoordsBranch, "id", 11L);
+        invalidCoordsBranch.setActive(true);
+        invalidCoordsBranch.setLatitude(null);
+        invalidCoordsBranch.setLongitude(90.41);
+
+        Branch noManagerBranch = new Branch();
+        ReflectionTestUtils.setField(noManagerBranch, "id", 12L);
+        noManagerBranch.setActive(true);
+        noManagerBranch.setLatitude(23.8110);
+        noManagerBranch.setLongitude(90.4130);
+
+        Branch fartherValidBranch = new Branch();
+        ReflectionTestUtils.setField(fartherValidBranch, "id", 13L);
+        fartherValidBranch.setName("Far Branch");
+        fartherValidBranch.setActive(true);
+        fartherValidBranch.setLatitude(23.9500);
+        fartherValidBranch.setLongitude(90.5500);
+
+        User farManager = new User();
+        ReflectionTestUtils.setField(farManager, "id", 21L);
+        farManager.setRole(Role.BRANCH_MANAGER);
+        farManager.setEnabled(true);
+
+        ComplaintRequest req = new ComplaintRequest();
+        req.setSubject("Broken AC");
+        req.setDescription("Not cooling");
+        req.setLatitude(23.8110);
+        req.setLongitude(90.4130);
+
+        when(customerRepository.findByUser_Id(40L)).thenReturn(Optional.of(complaint.getCustomer()));
+        when(branchRepository.findByActiveTrue())
+                .thenReturn(List.of(invalidCoordsBranch, noManagerBranch, fartherValidBranch, branch));
+        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(12L, Role.BRANCH_MANAGER))
+                .thenReturn(Optional.empty());
+        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(13L, Role.BRANCH_MANAGER))
+                .thenReturn(Optional.of(farManager));
+        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(10L, Role.BRANCH_MANAGER))
+                .thenReturn(Optional.of(manager));
+        when(complaintRepository.saveAndFlush(any(Complaint.class))).thenAnswer(inv -> {
+            Complaint c = inv.getArgument(0);
+            ReflectionTestUtils.setField(c, "id", 101L);
+            return c;
+        });
+
+        ComplaintResponse response = complaintService.createComplaint(40L, req);
+
+        assertEquals(10L, response.getBranchId());
+        assertEquals(20L, response.getAssignedManagerId());
+    }
+
+    @Test
+    void createComplaint_noEligibleBranch_throwsConflict() {
+        ComplaintRequest req = new ComplaintRequest();
+        req.setSubject("Broken TV");
+        req.setDescription("No power");
+        req.setLatitude(23.8110);
+        req.setLongitude(90.4130);
+
+        when(customerRepository.findByUser_Id(40L)).thenReturn(Optional.of(complaint.getCustomer()));
+        when(branchRepository.findByActiveTrue()).thenReturn(List.of());
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> complaintService.createComplaint(40L, req)
+        );
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
     }
 }

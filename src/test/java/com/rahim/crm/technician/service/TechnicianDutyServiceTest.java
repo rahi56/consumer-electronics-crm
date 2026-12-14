@@ -12,6 +12,7 @@ import com.rahim.crm.technician.entity.TechnicianDutySession;
 import com.rahim.crm.technician.entity.TechnicianDutySession.DutyStatus;
 import com.rahim.crm.technician.repository.TechnicianAssignmentRepository;
 import com.rahim.crm.technician.repository.TechnicianDutySessionRepository;
+import com.rahim.crm.technician.repository.TechnicianLocationRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,7 @@ class TechnicianDutyServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private ComplaintRepository complaintRepository;
     @Mock private TechnicianAssignmentRepository assignmentRepository;
+    @Mock private TechnicianLocationRepository locationRepository;
 
     @InjectMocks
     private TechnicianDutyService dutyService;

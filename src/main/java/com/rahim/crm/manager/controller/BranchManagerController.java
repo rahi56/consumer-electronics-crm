@@ -1,10 +1,10 @@
 
-package com.rahim.crm.branch.controller;
+package com.rahim.crm.manager.controller;
 
-import com.rahim.crm.branch.dto.BranchManagerRequest;
-import com.rahim.crm.branch.dto.BranchManagerResponse;
-import com.rahim.crm.branch.dto.BranchManagerUpdateRequest;
-import com.rahim.crm.branch.service.BranchManagerService;
+import com.rahim.crm.manager.dto.BranchManagerRequest;
+import com.rahim.crm.manager.dto.BranchManagerResponse;
+import com.rahim.crm.manager.dto.BranchManagerUpdateRequest;
+import com.rahim.crm.manager.service.BranchManagerService;
 import com.rahim.crm.dto.ApiResponse;
 
 import io.swagger.v3.oas.annotations.tags.Tag;

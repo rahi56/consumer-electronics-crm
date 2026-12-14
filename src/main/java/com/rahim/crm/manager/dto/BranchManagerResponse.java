@@ -1,4 +1,4 @@
-package com.rahim.crm.branch.dto;
+package com.rahim.crm.manager.dto;
 
 import com.rahim.crm.entity.Role;
 

@@ -28,9 +28,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByUsernameIgnoreCase(String username);
 
+    // Find all users assigned to a branch with a specific role.
     List<User> findAllByBranch_IdAndRole(Long branchId, Role role);
 
-    // Find enabled managers assigned to a branch.
+    // Find all enabled users with a specific role.
+    List<User> findAllByRoleAndEnabledTrue(Role role);
+
+    // Find the enabled manager assigned to a branch.
     Optional<User> findFirstByBranch_IdAndRoleAndEnabledTrue(
             Long branchId,
             Role role
@@ -39,10 +43,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // Find enabled managers who are not assigned to any branch.
     List<User> findAllByBranchIsNullAndRoleAndEnabledTrue(Role role);
 
-    // Lock a technician row during assignment processing.
+    // Find all managers who are not assigned to any branch,
+    // including both enabled and disabled managers.
+    List<User> findAllByBranchIsNullAndRole(Role role);
+
+    // Lock a user row during assignment or update operations.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT u FROM User u WHERE u.id = :technicianId")
+    @Query("SELECT u FROM User u WHERE u.id = :userId")
     Optional<User> findByIdForUpdate(
-            @Param("technicianId") Long technicianId
+            @Param("userId") Long userId
     );
 }

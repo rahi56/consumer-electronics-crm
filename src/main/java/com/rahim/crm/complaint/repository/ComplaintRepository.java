@@ -14,8 +14,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 public interface ComplaintRepository
@@ -73,6 +75,17 @@ public interface ComplaintRepository
     boolean existsByAssignedTechnician_IdAndStatusNotIn(
             Long technicianId,
             List<ComplaintStatus> excludedStatuses
+    );
+
+    @Query("""
+            SELECT DISTINCT c.assignedTechnician.id
+            FROM Complaint c
+            WHERE c.assignedTechnician.id IN :technicianIds
+              AND c.status NOT IN :excludedStatuses
+            """)
+    Set<Long> findTechnicianIdsWithActiveComplaints(
+            @Param("technicianIds") Collection<Long> technicianIds,
+            @Param("excludedStatuses") List<ComplaintStatus> excludedStatuses
     );
 
     long countByStatus(ComplaintStatus status);

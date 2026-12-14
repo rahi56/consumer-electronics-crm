@@ -174,19 +174,28 @@ public class SecurityConfig {
                                 "/api/technicians/*/feedback")
                         .authenticated()
 
-                        // ADMIN and BRANCH_MANAGER can create technicians.
+                        // ADMIN and BRANCH_MANAGER can manage technicians in their scope.
                         // TechnicianService enforces branch ownership.
                         .requestMatchers(
                                 HttpMethod.POST,
-                                "/api/technicians")
+                                "/api/technicians/**")
                         .hasAnyRole("ADMIN", "BRANCH_MANAGER")
 
-                        // ADMIN and BRANCH_MANAGER can view technicians.
-                        // TechnicianService enforces branch ownership.
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/technicians/branch/**",
-                                "/api/technicians/*")
+                                "/api/technicians/**")
+                        .hasAnyRole("ADMIN", "BRANCH_MANAGER")
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/technicians/**")
+                        .hasAnyRole("ADMIN", "BRANCH_MANAGER")
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/technicians/*/activate",
+                                "/api/technicians/*/deactivate")
                         .hasAnyRole("ADMIN", "BRANCH_MANAGER")
 
                         // All other technician account management is ADMIN-only.

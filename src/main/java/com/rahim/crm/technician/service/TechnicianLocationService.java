@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -55,6 +56,80 @@ public class TechnicianLocationService {
         this.userRepository = userRepository;
     }
 
+    // Admin / Branch Manager: get latest locations of accessible technicians
+    @Transactional(readOnly = true)
+    public List<TechnicianLocationResponse> getAllTechnicianLocations() {
+
+        Long requesterId = getAuthenticatedUserId();
+
+        User requester = userRepository.findById(requesterId)
+                .orElseThrow(() ->
+                        new IllegalStateException(
+                                "Authenticated user not found in database"
+                        )
+                );
+
+        if (requester.getRole() != Role.ADMIN
+                && requester.getRole() != Role.BRANCH_MANAGER) {
+            throw new AccessDeniedException(
+                    "You do not have permission to view technician locations"
+            );
+        }
+
+        List<User> technicians = userRepository.findAll();
+
+        List<TechnicianLocationResponse> responses = new java.util.ArrayList<>();
+
+        for (User technician : technicians) {
+
+            // Only technicians
+            if (technician.getRole() != Role.TECHNICIAN) {
+                continue;
+            }
+
+            // Ignore disabled accounts
+            if (!technician.isEnabled()) {
+                continue;
+            }
+
+            // Enforce branch-level access
+            enforceLocationAccess(requester, technician);
+
+            // Find active duty session
+            Optional<TechnicianDutySession> activeDuty =
+                    dutyRepository.findFirstByTechnician_IdAndStatus(
+                            technician.getId(),
+                            DutyStatus.ACTIVE
+                    );
+
+            // No active duty means no live location to display
+            if (activeDuty.isEmpty()) {
+                continue;
+            }
+
+            TechnicianDutySession session = activeDuty.get();
+
+            // Find latest GPS location
+            Optional<TechnicianLocation> latestLocation =
+                    locationRepository.findFirstByDutySession_IdOrderByRecordedAtDesc(
+                            session.getId()
+                    );
+
+            if (latestLocation.isEmpty()) {
+                continue;
+            }
+
+            responses.add(
+                    toResponse(
+                            technician,
+                            session,
+                            latestLocation.get()
+                    )
+            );
+        }
+
+        return responses;
+    }
     // ── Technician: submit a GPS update ──────────────────────────────────────
 
     /**
