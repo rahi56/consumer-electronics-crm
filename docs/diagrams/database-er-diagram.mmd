@@ -1,0 +1,28 @@
+erDiagram
+    branches ||--o{ users : "has"
+    branches ||--o{ technician_profiles : "employs"
+    branches ||--o{ complaints : "handles"
+    branches ||--o{ repair_records : "executes"
+
+    users ||--o| customers : "links_to"
+    users ||--o| technician_profiles : "links_to"
+    users ||--o{ technician_duty_sessions : "starts"
+    users ||--o{ technician_locations : "records"
+    users ||--o{ technician_assignments : "receives"
+    users ||--o{ complaint_history : "performs"
+    users ||--o{ repair_records : "performs"
+    users ||--o{ technician_feedback : "rated_in"
+
+    customers ||--o{ registered_products : "owns"
+    customers ||--o{ complaints : "files"
+    customers ||--o{ technician_feedback : "submits"
+
+    complaints ||--o{ complaint_history : "tracks"
+    complaints ||--o{ technician_assignments : "offers"
+    complaints ||--o{ repair_records : "generates"
+    complaints ||--o| technician_feedback : "receives"
+
+    technician_duty_sessions ||--o{ technician_locations : "captures"
+    technician_duty_sessions ||--o{ technician_assignments : "scopes"
+
+    repair_records ||--o{ repair_part_usages : "uses"

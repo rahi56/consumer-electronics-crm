@@ -8,7 +8,11 @@ public class TechnicianLocationResponse {
     private String technicianName;
     private String technicianCode;
 
+    private Long branchId;
+    private String branchName;
+
     private Long dutySessionId;
+    private String dutyStatus;
 
     private Double latitude;
     private Double longitude;
@@ -35,7 +39,10 @@ public class TechnicianLocationResponse {
             Long technicianId,
             String technicianName,
             String technicianCode,
+            Long branchId,
+            String branchName,
             Long dutySessionId,
+            String dutyStatus,
             Double latitude,
             Double longitude,
             Double accuracy,
@@ -46,7 +53,10 @@ public class TechnicianLocationResponse {
         this.technicianId = technicianId;
         this.technicianName = technicianName;
         this.technicianCode = technicianCode;
+        this.branchId = branchId;
+        this.branchName = branchName;
         this.dutySessionId = dutySessionId;
+        this.dutyStatus = dutyStatus;
         this.latitude = latitude;
         this.longitude = longitude;
         this.accuracy = accuracy;
@@ -58,7 +68,10 @@ public class TechnicianLocationResponse {
     public Long getTechnicianId()         { return technicianId; }
     public String getTechnicianName()     { return technicianName; }
     public String getTechnicianCode()     { return technicianCode; }
+    public Long getBranchId()             { return branchId; }
+    public String getBranchName()         { return branchName; }
     public Long getDutySessionId()        { return dutySessionId; }
+    public String getDutyStatus()         { return dutyStatus; }
     public Double getLatitude()           { return latitude; }
     public Double getLongitude()          { return longitude; }
     public Double getAccuracy()           { return accuracy; }

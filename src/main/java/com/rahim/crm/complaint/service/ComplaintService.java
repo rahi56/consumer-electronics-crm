@@ -22,7 +22,9 @@ import com.rahim.crm.complaint.repository.ComplaintHistoryRepository;
 import com.rahim.crm.complaint.repository.ComplaintRepository;
 
 import com.rahim.crm.customer.entity.Customer;
+import com.rahim.crm.customer.entity.RegisteredProduct;
 import com.rahim.crm.customer.repository.CustomerRepository;
+import com.rahim.crm.customer.repository.RegisteredProductRepository;
 
 import com.rahim.crm.entity.Role;
 import com.rahim.crm.entity.User;
@@ -59,6 +61,7 @@ public class ComplaintService {
     private final ComplaintRepository complaintRepository;
     private final ComplaintHistoryRepository historyRepository;
     private final CustomerRepository customerRepository;
+    private final RegisteredProductRepository registeredProductRepository;
     private final BranchRepository branchRepository;
     private final UserRepository userRepository;
     private final TechnicianAssignmentRepository assignmentRepository;
@@ -71,6 +74,7 @@ public class ComplaintService {
             ComplaintRepository complaintRepository,
             ComplaintHistoryRepository historyRepository,
             CustomerRepository customerRepository,
+            RegisteredProductRepository registeredProductRepository,
             BranchRepository branchRepository,
             UserRepository userRepository,
             TechnicianAssignmentRepository assignmentRepository,
@@ -82,6 +86,7 @@ public class ComplaintService {
         this.complaintRepository = complaintRepository;
         this.historyRepository = historyRepository;
         this.customerRepository = customerRepository;
+        this.registeredProductRepository = registeredProductRepository;
         this.branchRepository = branchRepository;
         this.userRepository = userRepository;
         this.assignmentRepository = assignmentRepository;
@@ -102,10 +107,27 @@ public class ComplaintService {
     ) {
         Customer customer = getCustomer(userId);
 
+        RegisteredProduct registeredProduct = registeredProductRepository
+                .findById(request.getRegisteredProductId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Registered product not found"
+                ));
+
+        if (registeredProduct.getCustomer() == null
+                || registeredProduct.getCustomer().getUser() == null
+                || !registeredProduct.getCustomer().getUser().getId().equals(userId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You are not authorized to create a complaint for this product"
+            );
+        }
+
         Complaint complaint = new Complaint();
 
         complaint.setComplaintNumber(generateComplaintNumber());
         complaint.setCustomer(customer);
+        complaint.setRegisteredProduct(registeredProduct);
         complaint.setSubject(request.getSubject().trim());
         complaint.setDescription(request.getDescription().trim());
         complaint.setStatus(ComplaintStatus.OPEN);
@@ -113,7 +135,7 @@ public class ComplaintService {
         complaint.setServiceLatitude(request.getLatitude());
         complaint.setServiceLongitude(request.getLongitude());
 
-        assignNearestBranchAndManager(complaint);
+        assignBranchAndManager(complaint, request.getBranchId());
 
         Complaint saved = complaintRepository.saveAndFlush(complaint);
 
@@ -129,6 +151,47 @@ public class ComplaintService {
         return mapToResponse(saved);
     }
 
+    private void assignBranchAndManager(
+            Complaint complaint,
+            Long requestedBranchId
+    ) {
+
+        // Customer selected a specific branch
+        if (requestedBranchId != null) {
+
+            Branch selectedBranch = branchRepository.findById(requestedBranchId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Selected branch not found"
+                    ));
+
+            if (!selectedBranch.isActive()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Selected branch is inactive"
+                );
+            }
+
+            User manager = userRepository
+                    .findFirstByBranch_IdAndRoleAndEnabledTrue(
+                            selectedBranch.getId(),
+                            Role.BRANCH_MANAGER
+                    )
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Selected branch does not have an enabled branch manager"
+                    ));
+
+            complaint.setBranch(selectedBranch);
+            complaint.setAssignedManager(manager);
+
+            return;
+        }
+
+        // No branch selected: automatically select the nearest eligible branch
+        assignNearestBranchAndManager(complaint);
+    }
+
     private void assignNearestBranchAndManager(Complaint complaint) {
 
         List<Branch> activeBranches = branchRepository.findByActiveTrue();
@@ -140,7 +203,11 @@ public class ComplaintService {
 
         for (Branch branch : activeBranches) {
 
-            if (!branch.isActive() || !hasValidCoordinates(branch.getLatitude(), branch.getLongitude())) {
+            if (!branch.isActive()
+                    || !hasValidCoordinates(
+                    branch.getLatitude(),
+                    branch.getLongitude()
+            )) {
                 continue;
             }
 
@@ -476,8 +543,9 @@ public class ComplaintService {
             Pageable pageable
     ) {
         return complaintRepository
-                .findByAssignedManager_IdAndAssignedTechnicianIsNullOrderByCreatedAtDesc(
+                .findComplaintsRequiringManagerIntervention(
                         managerId,
+                        AssignmentStatus.PENDING,
                         pageable
                 )
                 .map(this::mapToResponse);

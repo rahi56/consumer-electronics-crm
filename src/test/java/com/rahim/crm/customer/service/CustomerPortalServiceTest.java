@@ -4,8 +4,6 @@ package com.rahim.crm.customer.service;
 import com.rahim.crm.branch.entity.Branch;
 import com.rahim.crm.complaint.dto.RepairRecordResponse;
 import com.rahim.crm.complaint.entity.Complaint;
-import com.rahim.crm.repair.entity.RepairRecord;
-import com.rahim.crm.repair.repository.RepairRecordRepository;
 import com.rahim.crm.customer.dto.CustomerResponse;
 import com.rahim.crm.customer.dto.CustomerUpdateRequest;
 import com.rahim.crm.customer.dto.RegisterProductRequest;
@@ -15,6 +13,10 @@ import com.rahim.crm.customer.entity.RegisteredProduct;
 import com.rahim.crm.customer.repository.CustomerRepository;
 import com.rahim.crm.customer.repository.RegisteredProductRepository;
 import com.rahim.crm.entity.User;
+import com.rahim.crm.product.entity.Product;
+import com.rahim.crm.product.repository.ProductRepository;
+import com.rahim.crm.repair.entity.RepairRecord;
+import com.rahim.crm.repair.repository.RepairRecordRepository;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class CustomerPortalServiceTest {
 
+    private static final String BARCODE = "8901234567890";
+
     @Mock
     private CustomerRepository customerRepository;
 
@@ -49,6 +53,9 @@ class CustomerPortalServiceTest {
     @Mock
     private RepairRecordRepository repairRecordRepository;
 
+    @Mock
+    private ProductRepository productRepository;
+
     @InjectMocks
     private CustomerPortalService customerPortalService;
 
@@ -56,6 +63,7 @@ class CustomerPortalServiceTest {
 
     @BeforeEach
     void setUp() {
+
         customer = new Customer();
 
         ReflectionTestUtils.setField(customer, "id", 50L);
@@ -68,19 +76,41 @@ class CustomerPortalServiceTest {
         customer.setActive(true);
     }
 
+    private Product createProduct() {
+
+        Product product = new Product();
+
+        ReflectionTestUtils.setField(product, "id", 1L);
+
+        product.setName("Smart TV");
+        product.setBrand("Samsung");
+        product.setCategory("TELEVISION");
+        product.setModel("OLED-55");
+        product.setModelBarcode(BARCODE);
+        product.setDescription("Samsung Smart TV");
+        product.setWarrantyDurationMonths(12);
+        product.setActive(true);
+
+        return product;
+    }
+
     @Test
     void registerProduct_success() {
 
         RegisterProductRequest req = new RegisterProductRequest();
 
+        LocalDate purchaseDate = LocalDate.now().minusMonths(2);
+        LocalDate expectedExpiryDate = purchaseDate.plusMonths(12);
+
+        req.setModelBarcode(BARCODE);
         req.setSerialNumber("SN-12345");
-        req.setProductName("Smart TV");
-        req.setModel("OLED-55");
-        req.setPurchaseDate(LocalDate.now().minusMonths(2));
-        req.setWarrantyExpiryDate(LocalDate.now().plusMonths(10));
+        req.setPurchaseDate(purchaseDate);
 
         when(customerRepository.findByUser_Id(40L))
                 .thenReturn(Optional.of(customer));
+
+        when(productRepository.findByModelBarcodeIgnoreCase(BARCODE))
+                .thenReturn(Optional.of(createProduct()));
 
         when(registeredProductRepository.existsBySerialNumber("SN-12345"))
                 .thenReturn(false);
@@ -88,7 +118,9 @@ class CustomerPortalServiceTest {
         when(registeredProductRepository.save(any(RegisteredProduct.class)))
                 .thenAnswer(inv -> {
                     RegisteredProduct p = inv.getArgument(0);
+
                     ReflectionTestUtils.setField(p, "id", 1L);
+
                     return p;
                 });
 
@@ -97,6 +129,12 @@ class CustomerPortalServiceTest {
 
         assertEquals("SN-12345", resp.getSerialNumber());
         assertEquals("ACTIVE", resp.getWarrantyStatus());
+        assertEquals(1L, resp.getProductId());
+        assertEquals("Samsung", resp.getBrand());
+        assertEquals("Smart TV", resp.getProductName());
+
+        // Verify automatically calculated warranty expiry.
+        assertEquals(expectedExpiryDate, resp.getWarrantyExpiryDate());
     }
 
     @Test
@@ -104,13 +142,15 @@ class CustomerPortalServiceTest {
 
         RegisterProductRequest req = new RegisterProductRequest();
 
+        req.setModelBarcode(BARCODE);
         req.setSerialNumber("SN-12345");
-        req.setProductName("Smart TV");
-        req.setModel("OLED-55");
         req.setPurchaseDate(LocalDate.now().minusMonths(2));
 
         when(customerRepository.findByUser_Id(40L))
                 .thenReturn(Optional.of(customer));
+
+        when(productRepository.findByModelBarcodeIgnoreCase(BARCODE))
+                .thenReturn(Optional.of(createProduct()));
 
         when(registeredProductRepository.existsBySerialNumber("SN-12345"))
                 .thenReturn(true);
@@ -195,6 +235,7 @@ class CustomerPortalServiceTest {
         tech.setName("Tech One");
 
         Branch branch = new Branch();
+
         ReflectionTestUtils.setField(branch, "id", 10L);
         branch.setName("Central Branch");
 

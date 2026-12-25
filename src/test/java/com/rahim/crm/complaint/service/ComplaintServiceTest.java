@@ -1,3 +1,4 @@
+
 package com.rahim.crm.complaint.service;
 
 import com.rahim.crm.auth.UserRepository;
@@ -11,23 +12,28 @@ import com.rahim.crm.complaint.entity.Complaint;
 import com.rahim.crm.complaint.entity.ComplaintStatus;
 import com.rahim.crm.complaint.repository.ComplaintHistoryRepository;
 import com.rahim.crm.complaint.repository.ComplaintRepository;
-import com.rahim.crm.repair.repository.RepairRecordRepository;
 import com.rahim.crm.customer.entity.Customer;
+import com.rahim.crm.customer.entity.RegisteredProduct;
 import com.rahim.crm.customer.repository.CustomerRepository;
+import com.rahim.crm.customer.repository.RegisteredProductRepository;
 import com.rahim.crm.entity.Role;
 import com.rahim.crm.entity.User;
+import com.rahim.crm.repair.repository.RepairRecordRepository;
 import com.rahim.crm.technician.entity.TechnicianAssignment;
 import com.rahim.crm.technician.entity.TechnicianAssignment.AssignmentStatus;
 import com.rahim.crm.technician.entity.TechnicianDutySession;
 import com.rahim.crm.technician.repository.TechnicianAssignmentRepository;
 import com.rahim.crm.technician.repository.TechnicianDutySessionRepository;
 import com.rahim.crm.technician.service.TechnicianAssignmentService;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -39,8 +45,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,6 +54,7 @@ class ComplaintServiceTest {
     @Mock private ComplaintRepository complaintRepository;
     @Mock private ComplaintHistoryRepository historyRepository;
     @Mock private CustomerRepository customerRepository;
+    @Mock private RegisteredProductRepository registeredProductRepository;
     @Mock private BranchRepository branchRepository;
     @Mock private UserRepository userRepository;
     @Mock private TechnicianAssignmentRepository assignmentRepository;
@@ -63,9 +69,11 @@ class ComplaintServiceTest {
     private User manager;
     private User technician;
     private Complaint complaint;
+    private RegisteredProduct registeredProduct;
 
     @BeforeEach
     void setUp() {
+
         branch = new Branch();
         ReflectionTestUtils.setField(branch, "id", 10L);
         branch.setName("Central Branch");
@@ -107,158 +115,257 @@ class ComplaintServiceTest {
         complaint.setDescription("No power");
         complaint.setServiceLatitude(23.8110);
         complaint.setServiceLongitude(90.4130);
+
+        registeredProduct = new RegisteredProduct();
+        ReflectionTestUtils.setField(registeredProduct, "id", 60L);
+        registeredProduct.setCustomer(customer);
+        registeredProduct.setSerialNumber("SN-12345");
+        registeredProduct.setProductName("Smart TV");
+        registeredProduct.setModel("OLED-55");
     }
 
-    @Test
-    void createComplaint_routesToNearestBranchAndTriggersAutoAssignment() {
+    private void mockCustomerAndRegisteredProduct() {
+
+        when(customerRepository.findByUser_Id(40L))
+                .thenReturn(Optional.of(complaint.getCustomer()));
+
+        when(registeredProductRepository.findById(60L))
+                .thenReturn(Optional.of(registeredProduct));
+    }
+
+    private ComplaintRequest createComplaintRequest() {
+
         ComplaintRequest req = new ComplaintRequest();
+        req.setRegisteredProductId(60L);
         req.setSubject("Broken TV");
         req.setDescription("No power");
         req.setLatitude(23.8110);
         req.setLongitude(90.4130);
 
-        when(customerRepository.findByUser_Id(40L)).thenReturn(Optional.of(complaint.getCustomer()));
-        when(branchRepository.findByActiveTrue()).thenReturn(List.of(branch));
-        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(10L, Role.BRANCH_MANAGER))
+        return req;
+    }
+
+    @Test
+    void createComplaint_routesToNearestBranchAndTriggersAutoAssignment() {
+
+        ComplaintRequest req = createComplaintRequest();
+
+        mockCustomerAndRegisteredProduct();
+
+        when(branchRepository.findByActiveTrue())
+                .thenReturn(List.of(branch));
+
+        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(
+                10L, Role.BRANCH_MANAGER))
                 .thenReturn(Optional.of(manager));
-        when(complaintRepository.saveAndFlush(any(Complaint.class))).thenAnswer(inv -> {
-            Complaint c = inv.getArgument(0);
-            ReflectionTestUtils.setField(c, "id", 100L);
-            return c;
-        });
+
+        when(complaintRepository.saveAndFlush(any(Complaint.class)))
+                .thenAnswer(inv -> {
+                    Complaint c = inv.getArgument(0);
+                    ReflectionTestUtils.setField(c, "id", 100L);
+                    return c;
+                });
 
         ComplaintResponse response = complaintService.createComplaint(40L, req);
 
         assertNotNull(response);
         assertEquals(10L, response.getBranchId());
+
         verify(technicianAssignmentService).createAssignmentOffer(100L);
     }
 
     @Test
     void assignTechnician_success_cancelsPendingOfferAndAssigns() {
+
         TechnicianAssignment pendingOffer = new TechnicianAssignment();
+
         User otherTech = new User();
         ReflectionTestUtils.setField(otherTech, "id", 31L);
         otherTech.setName("Other Tech");
+
         pendingOffer.setTechnician(otherTech);
         pendingOffer.setStatus(AssignmentStatus.PENDING);
 
-        when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(userRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(technician));
+        when(complaintRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(complaint));
+
+        when(userRepository.findByIdForUpdate(30L))
+                .thenReturn(Optional.of(technician));
+
         when(dutySessionRepository.findActiveSessionForUpdate(30L))
                 .thenReturn(Optional.of(new TechnicianDutySession()));
-        when(complaintRepository.existsByAssignedTechnician_IdAndStatusNotIn(eq(30L), anyList()))
-                .thenReturn(false);
-        when(assignmentRepository.existsByTechnician_IdAndStatus(30L, AssignmentStatus.PENDING))
-                .thenReturn(false);
-        when(assignmentRepository.findFirstByComplaint_IdAndStatus(100L, AssignmentStatus.PENDING))
-                .thenReturn(Optional.of(pendingOffer));
-        when(complaintRepository.save(any(Complaint.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        ComplaintResponse response = complaintService.assignTechnician(20L, 100L, 30L);
+        when(complaintRepository.existsByAssignedTechnician_IdAndStatusNotIn(
+                eq(30L), anyList()))
+                .thenReturn(false);
+
+        when(assignmentRepository.existsByTechnician_IdAndStatus(
+                30L, AssignmentStatus.PENDING))
+                .thenReturn(false);
+
+        when(assignmentRepository.findFirstByComplaint_IdAndStatus(
+                100L, AssignmentStatus.PENDING))
+                .thenReturn(Optional.of(pendingOffer));
+
+        when(complaintRepository.save(any(Complaint.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        ComplaintResponse response =
+                complaintService.assignTechnician(20L, 100L, 30L);
 
         assertEquals(30L, response.getAssignedTechnicianId());
         assertEquals(AssignmentStatus.CANCELLED, pendingOffer.getStatus());
+
         verify(assignmentRepository).save(pendingOffer);
     }
 
     @Test
     void assignTechnician_offDuty_throwsBadRequest() {
-        when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(userRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(technician));
-        when(dutySessionRepository.findActiveSessionForUpdate(30L)).thenReturn(Optional.empty());
+
+        when(complaintRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(complaint));
+
+        when(userRepository.findByIdForUpdate(30L))
+                .thenReturn(Optional.of(technician));
+
+        when(dutySessionRepository.findActiveSessionForUpdate(30L))
+                .thenReturn(Optional.empty());
 
         ResponseStatusException ex = assertThrows(
                 ResponseStatusException.class,
                 () -> complaintService.assignTechnician(20L, 100L, 30L)
         );
+
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
     }
 
     @Test
     void assignTechnician_activeComplaint_throwsConflict() {
-        when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(userRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(technician));
+
+        when(complaintRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(complaint));
+
+        when(userRepository.findByIdForUpdate(30L))
+                .thenReturn(Optional.of(technician));
+
         when(dutySessionRepository.findActiveSessionForUpdate(30L))
                 .thenReturn(Optional.of(new TechnicianDutySession()));
-        when(complaintRepository.existsByAssignedTechnician_IdAndStatusNotIn(eq(30L), anyList()))
+
+        when(complaintRepository.existsByAssignedTechnician_IdAndStatusNotIn(
+                eq(30L), anyList()))
                 .thenReturn(true);
 
         ResponseStatusException ex = assertThrows(
                 ResponseStatusException.class,
                 () -> complaintService.assignTechnician(20L, 100L, 30L)
         );
+
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
     }
 
     @Test
     void assignTechnician_wrongManager_throwsForbidden() {
-        when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
+
+        when(complaintRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(complaint));
 
         ResponseStatusException ex = assertThrows(
                 ResponseStatusException.class,
                 () -> complaintService.assignTechnician(999L, 100L, 30L)
         );
+
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
     }
 
     @Test
     void getUnassignedManagerComplaints_returnsPage() {
+
         PageRequest pageable = PageRequest.of(0, 10);
-        when(complaintRepository.findByAssignedManager_IdAndAssignedTechnicianIsNullOrderByCreatedAtDesc(20L, pageable))
+
+        when(complaintRepository.findComplaintsRequiringManagerIntervention(
+                20L, AssignmentStatus.PENDING, pageable))
                 .thenReturn(new PageImpl<>(List.of(complaint)));
 
-        Page<ComplaintResponse> result = complaintService.getUnassignedManagerComplaints(20L, pageable);
+        Page<ComplaintResponse> result =
+                complaintService.getUnassignedManagerComplaints(20L, pageable);
 
         assertEquals(1, result.getTotalElements());
-        assertEquals("CMP-12345678", result.getContent().get(0).getComplaintNumber());
+        assertEquals("CMP-12345678",
+                result.getContent().get(0).getComplaintNumber());
     }
 
     @Test
     void startAndResolveComplaint_transitionsStatusAndRecordsNotes() {
-        complaint.setAssignedTechnician(technician);
-        when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(complaintRepository.save(any(Complaint.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        ComplaintResponse started = complaintService.startComplaintWork(30L, 100L);
+        complaint.setAssignedTechnician(technician);
+
+        when(complaintRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(complaint));
+
+        when(complaintRepository.save(any(Complaint.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        ComplaintResponse started =
+                complaintService.startComplaintWork(30L, 100L);
+
         assertEquals(ComplaintStatus.IN_PROGRESS, started.getStatus());
 
         ResolveComplaintRequest resolveReq = new ResolveComplaintRequest();
-        resolveReq.setResolutionNotes("Replaced faulty power board and tested.");
-        ComplaintResponse resolved = complaintService.resolveComplaint(30L, 100L, resolveReq);
+        resolveReq.setResolutionNotes(
+                "Replaced faulty power board and tested.");
+
+        ComplaintResponse resolved =
+                complaintService.resolveComplaint(30L, 100L, resolveReq);
 
         assertEquals(ComplaintStatus.RESOLVED, resolved.getStatus());
-        assertEquals("Replaced faulty power board and tested.", resolved.getResolutionNotes());
+        assertEquals(
+                "Replaced faulty power board and tested.",
+                resolved.getResolutionNotes()
+        );
         assertNotNull(resolved.getResolvedAt());
     }
 
     @Test
     void acceptAppeal_reopensClearsTechnicianAndTriggersAutoAssignment() {
+
         complaint.setStatus(ComplaintStatus.APPEALED);
         complaint.setAssignedTechnician(technician);
+
         ComplaintActionRequest req = new ComplaintActionRequest();
-        req.setReason("Customer provided additional evidence of recurring issue.");
+        req.setReason(
+                "Customer provided additional evidence of recurring issue.");
 
-        when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(complaintRepository.saveAndFlush(any(Complaint.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(complaintRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(complaint));
 
-        ComplaintResponse response = complaintService.acceptAppeal(20L, 100L, req);
+        when(complaintRepository.saveAndFlush(any(Complaint.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        ComplaintResponse response =
+                complaintService.acceptAppeal(20L, 100L, req);
 
         assertEquals(ComplaintStatus.REOPENED, response.getStatus());
         assertNull(response.getAssignedTechnicianId());
+
         verify(technicianAssignmentService).createAssignmentOffer(100L);
     }
 
     @Test
     void rejectAppeal_closesComplaint() {
+
         complaint.setStatus(ComplaintStatus.APPEALED);
+
         ComplaintActionRequest req = new ComplaintActionRequest();
         req.setReason("Physical damage is outside warranty terms.");
 
-        when(complaintRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(complaint));
-        when(complaintRepository.save(any(Complaint.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(complaintRepository.findByIdForUpdate(100L))
+                .thenReturn(Optional.of(complaint));
 
-        ComplaintResponse response = complaintService.rejectAppeal(20L, 100L, req);
+        when(complaintRepository.save(any(Complaint.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        ComplaintResponse response =
+                complaintService.rejectAppeal(20L, 100L, req);
 
         assertEquals(ComplaintStatus.CLOSED, response.getStatus());
         assertNotNull(response.getClosedAt());
@@ -266,12 +373,20 @@ class ComplaintServiceTest {
 
     @Test
     void closeCustomerComplaint_resolvedToClosed() {
-        complaint.setStatus(ComplaintStatus.RESOLVED);
-        when(customerRepository.findByUser_Id(40L)).thenReturn(Optional.of(complaint.getCustomer()));
-        when(complaintRepository.findByIdAndCustomer_User_Id(100L, 40L)).thenReturn(Optional.of(complaint));
-        when(complaintRepository.save(any(Complaint.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        ComplaintResponse response = complaintService.closeCustomerComplaint(40L, 100L);
+        complaint.setStatus(ComplaintStatus.RESOLVED);
+
+        when(customerRepository.findByUser_Id(40L))
+                .thenReturn(Optional.of(complaint.getCustomer()));
+
+        when(complaintRepository.findByIdAndCustomer_User_Id(100L, 40L))
+                .thenReturn(Optional.of(complaint));
+
+        when(complaintRepository.save(any(Complaint.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        ComplaintResponse response =
+                complaintService.closeCustomerComplaint(40L, 100L);
 
         assertEquals(ComplaintStatus.CLOSED, response.getStatus());
         assertNotNull(response.getClosedAt());
@@ -279,6 +394,7 @@ class ComplaintServiceTest {
 
     @Test
     void createComplaint_ignoresBranchesWithoutValidCoordsOrManagerAndSelectsNearest() {
+
         Branch invalidCoordsBranch = new Branch();
         ReflectionTestUtils.setField(invalidCoordsBranch, "id", 11L);
         invalidCoordsBranch.setActive(true);
@@ -303,28 +419,38 @@ class ComplaintServiceTest {
         farManager.setRole(Role.BRANCH_MANAGER);
         farManager.setEnabled(true);
 
-        ComplaintRequest req = new ComplaintRequest();
-        req.setSubject("Broken AC");
-        req.setDescription("Not cooling");
-        req.setLatitude(23.8110);
-        req.setLongitude(90.4130);
+        ComplaintRequest req = createComplaintRequest();
+        mockCustomerAndRegisteredProduct();
 
-        when(customerRepository.findByUser_Id(40L)).thenReturn(Optional.of(complaint.getCustomer()));
         when(branchRepository.findByActiveTrue())
-                .thenReturn(List.of(invalidCoordsBranch, noManagerBranch, fartherValidBranch, branch));
-        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(12L, Role.BRANCH_MANAGER))
-                .thenReturn(Optional.empty());
-        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(13L, Role.BRANCH_MANAGER))
-                .thenReturn(Optional.of(farManager));
-        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(10L, Role.BRANCH_MANAGER))
-                .thenReturn(Optional.of(manager));
-        when(complaintRepository.saveAndFlush(any(Complaint.class))).thenAnswer(inv -> {
-            Complaint c = inv.getArgument(0);
-            ReflectionTestUtils.setField(c, "id", 101L);
-            return c;
-        });
+                .thenReturn(List.of(
+                        invalidCoordsBranch,
+                        noManagerBranch,
+                        fartherValidBranch,
+                        branch
+                ));
 
-        ComplaintResponse response = complaintService.createComplaint(40L, req);
+        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(
+                12L, Role.BRANCH_MANAGER))
+                .thenReturn(Optional.empty());
+
+        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(
+                13L, Role.BRANCH_MANAGER))
+                .thenReturn(Optional.of(farManager));
+
+        when(userRepository.findFirstByBranch_IdAndRoleAndEnabledTrue(
+                10L, Role.BRANCH_MANAGER))
+                .thenReturn(Optional.of(manager));
+
+        when(complaintRepository.saveAndFlush(any(Complaint.class)))
+                .thenAnswer(inv -> {
+                    Complaint c = inv.getArgument(0);
+                    ReflectionTestUtils.setField(c, "id", 101L);
+                    return c;
+                });
+
+        ComplaintResponse response =
+                complaintService.createComplaint(40L, req);
 
         assertEquals(10L, response.getBranchId());
         assertEquals(20L, response.getAssignedManagerId());
@@ -332,19 +458,18 @@ class ComplaintServiceTest {
 
     @Test
     void createComplaint_noEligibleBranch_throwsConflict() {
-        ComplaintRequest req = new ComplaintRequest();
-        req.setSubject("Broken TV");
-        req.setDescription("No power");
-        req.setLatitude(23.8110);
-        req.setLongitude(90.4130);
 
-        when(customerRepository.findByUser_Id(40L)).thenReturn(Optional.of(complaint.getCustomer()));
-        when(branchRepository.findByActiveTrue()).thenReturn(List.of());
+        ComplaintRequest req = createComplaintRequest();
+        mockCustomerAndRegisteredProduct();
+
+        when(branchRepository.findByActiveTrue())
+                .thenReturn(List.of());
 
         ResponseStatusException ex = assertThrows(
                 ResponseStatusException.class,
                 () -> complaintService.createComplaint(40L, req)
         );
+
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
     }
 }

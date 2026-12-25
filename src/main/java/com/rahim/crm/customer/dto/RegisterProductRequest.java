@@ -1,3 +1,4 @@
+
 package com.rahim.crm.customer.dto;
 
 import jakarta.validation.constraints.NotBlank;
@@ -9,32 +10,39 @@ import java.time.LocalDate;
 
 public class RegisterProductRequest {
 
+    @NotBlank(message = "Product barcode is required")
+    @Size(max = 100, message = "Barcode must not exceed 100 characters")
+    private String modelBarcode;
+
     @NotBlank(message = "Serial number is required")
     @Size(max = 100, message = "Serial number must not exceed 100 characters")
     private String serialNumber;
-
-    @NotBlank(message = "Product name is required")
-    @Size(max = 150, message = "Product name must not exceed 150 characters")
-    private String productName;
-
-    @NotBlank(message = "Model is required")
-    @Size(max = 100, message = "Model must not exceed 100 characters")
-    private String model;
 
     @NotNull(message = "Purchase date is required")
     @PastOrPresent(message = "Purchase date cannot be in the future")
     private LocalDate purchaseDate;
 
-    private LocalDate warrantyExpiryDate;
+    public String getModelBarcode() {
+        return modelBarcode;
+    }
 
-    public String getSerialNumber() { return serialNumber; }
-    public void setSerialNumber(String serialNumber) { this.serialNumber = serialNumber; }
-    public String getProductName() { return productName; }
-    public void setProductName(String productName) { this.productName = productName; }
-    public String getModel() { return model; }
-    public void setModel(String model) { this.model = model; }
-    public LocalDate getPurchaseDate() { return purchaseDate; }
-    public void setPurchaseDate(LocalDate purchaseDate) { this.purchaseDate = purchaseDate; }
-    public LocalDate getWarrantyExpiryDate() { return warrantyExpiryDate; }
-    public void setWarrantyExpiryDate(LocalDate warrantyExpiryDate) { this.warrantyExpiryDate = warrantyExpiryDate; }
+    public void setModelBarcode(String modelBarcode) {
+        this.modelBarcode = modelBarcode;
+    }
+
+    public String getSerialNumber() {
+        return serialNumber;
+    }
+
+    public void setSerialNumber(String serialNumber) {
+        this.serialNumber = serialNumber;
+    }
+
+    public LocalDate getPurchaseDate() {
+        return purchaseDate;
+    }
+
+    public void setPurchaseDate(LocalDate purchaseDate) {
+        this.purchaseDate = purchaseDate;
+    }
 }

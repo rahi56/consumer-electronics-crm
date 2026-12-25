@@ -3,14 +3,20 @@ package com.rahim.crm.customer.service;
 
 import com.rahim.crm.complaint.dto.RepairRecordResponse;
 import com.rahim.crm.repair.repository.RepairRecordRepository;
+
 import com.rahim.crm.customer.dto.CustomerResponse;
 import com.rahim.crm.customer.dto.RegisterProductRequest;
 import com.rahim.crm.customer.dto.RegisteredProductResponse;
 import com.rahim.crm.customer.dto.CustomerUpdateRequest;
+
 import com.rahim.crm.customer.entity.Customer;
 import com.rahim.crm.customer.entity.RegisteredProduct;
+
 import com.rahim.crm.customer.repository.CustomerRepository;
 import com.rahim.crm.customer.repository.RegisteredProductRepository;
+
+import com.rahim.crm.product.entity.Product;
+import com.rahim.crm.product.repository.ProductRepository;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -26,15 +32,18 @@ public class CustomerPortalService {
     private final CustomerRepository customerRepository;
     private final RegisteredProductRepository registeredProductRepository;
     private final RepairRecordRepository repairRecordRepository;
+    private final ProductRepository productRepository;
 
     public CustomerPortalService(
             CustomerRepository customerRepository,
             RegisteredProductRepository registeredProductRepository,
-            RepairRecordRepository repairRecordRepository) {
+            RepairRecordRepository repairRecordRepository,
+            ProductRepository productRepository) {
 
         this.customerRepository = customerRepository;
         this.registeredProductRepository = registeredProductRepository;
         this.repairRecordRepository = repairRecordRepository;
+        this.productRepository = productRepository;
     }
 
     @Transactional(readOnly = true)
@@ -136,6 +145,41 @@ public class CustomerPortalService {
                         "Customer profile not found"
                 ));
 
+        // Find product using its catalog barcode.
+        String barcode = request.getModelBarcode().trim();
+
+        Product catalogProduct = productRepository
+                .findByModelBarcodeIgnoreCase(barcode)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "No product found with this barcode"
+                ));
+
+        if (!catalogProduct.isActive()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "This product is currently unavailable for registration"
+            );
+        }
+
+        // Validate purchase date.
+        LocalDate purchaseDate = request.getPurchaseDate();
+
+        if (purchaseDate == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Purchase date is required"
+            );
+        }
+
+        if (purchaseDate.isAfter(LocalDate.now())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Purchase date cannot be in the future"
+            );
+        }
+
+        // Check serial number uniqueness.
         String serialNumber = request.getSerialNumber().trim();
 
         if (registeredProductRepository.existsBySerialNumber(serialNumber)) {
@@ -145,17 +189,39 @@ public class CustomerPortalService {
             );
         }
 
-        RegisteredProduct product = new RegisteredProduct();
-        product.setCustomer(customer);
-        product.setSerialNumber(serialNumber);
-        product.setProductName(request.getProductName().trim());
-        product.setModel(request.getModel().trim());
-        product.setPurchaseDate(request.getPurchaseDate());
-        product.setWarrantyExpiryDate(request.getWarrantyExpiryDate());
+        // Calculate warranty expiry from catalog warranty duration.
+        Integer warrantyDurationMonths =
+                catalogProduct.getWarrantyDurationMonths();
 
-        return mapToProductResponse(
-                registeredProductRepository.save(product)
-        );
+        if (warrantyDurationMonths == null || warrantyDurationMonths < 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Product warranty duration is not configured correctly"
+            );
+        }
+
+        LocalDate warrantyExpiryDate =
+                purchaseDate.plusMonths(warrantyDurationMonths);
+
+        // Create registered product.
+        RegisteredProduct registeredProduct = new RegisteredProduct();
+
+        registeredProduct.setCustomer(customer);
+        registeredProduct.setProduct(catalogProduct);
+
+        registeredProduct.setSerialNumber(serialNumber);
+
+        // Preserve product details as historical snapshots.
+        registeredProduct.setProductName(catalogProduct.getName());
+        registeredProduct.setModel(catalogProduct.getModel());
+
+        registeredProduct.setPurchaseDate(purchaseDate);
+        registeredProduct.setWarrantyExpiryDate(warrantyExpiryDate);
+
+        RegisteredProduct savedProduct =
+                registeredProductRepository.save(registeredProduct);
+
+        return mapToProductResponse(savedProduct);
     }
 
     @Transactional(readOnly = true)
@@ -190,27 +256,50 @@ public class CustomerPortalService {
     }
 
     private RegisteredProductResponse mapToProductResponse(
-            RegisteredProduct product) {
+            RegisteredProduct registeredProduct) {
 
         String warrantyStatus;
 
-        if (product.getWarrantyExpiryDate() == null) {
+        if (registeredProduct.getWarrantyExpiryDate() == null) {
             warrantyStatus = "NOT_AVAILABLE";
-        } else if (!product.getWarrantyExpiryDate().isBefore(LocalDate.now())) {
+        } else if (!LocalDate.now().isAfter(
+                registeredProduct.getWarrantyExpiryDate())) {
+
             warrantyStatus = "ACTIVE";
         } else {
             warrantyStatus = "EXPIRED";
         }
 
+        Product catalogProduct = registeredProduct.getProduct();
+
         return new RegisteredProductResponse(
-                product.getId(),
-                product.getSerialNumber(),
-                product.getProductName(),
-                product.getModel(),
-                product.getPurchaseDate(),
-                product.getWarrantyExpiryDate(),
+                registeredProduct.getId(),
+
+                catalogProduct != null
+                        ? catalogProduct.getId()
+                        : null,
+
+                registeredProduct.getProductName(),
+
+                catalogProduct != null
+                        ? catalogProduct.getBrand()
+                        : null,
+
+                catalogProduct != null
+                        ? catalogProduct.getCategory()
+                        : null,
+
+                registeredProduct.getModel(),
+
+                registeredProduct.getSerialNumber(),
+
+                registeredProduct.getPurchaseDate(),
+
+                registeredProduct.getWarrantyExpiryDate(),
+
                 warrantyStatus,
-                product.getCreatedAt()
+
+                registeredProduct.getCreatedAt()
         );
     }
 }

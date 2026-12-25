@@ -3,6 +3,7 @@ package com.rahim.crm.complaint.entity;
 
 import com.rahim.crm.branch.entity.Branch;
 import com.rahim.crm.customer.entity.Customer;
+import com.rahim.crm.customer.entity.RegisteredProduct;
 import com.rahim.crm.entity.User;
 
 import jakarta.persistence.*;
@@ -15,7 +16,8 @@ import java.time.LocalDateTime;
         indexes = {
                 @Index(name = "idx_complaint_customer", columnList = "customer_id"),
                 @Index(name = "idx_complaint_status", columnList = "status"),
-                @Index(name = "idx_complaint_branch", columnList = "branch_id")
+                @Index(name = "idx_complaint_branch", columnList = "branch_id"),
+                @Index(name = "idx_complaint_registered_product", columnList = "registered_product_id")
         }
 )
 public class Complaint {
@@ -31,6 +33,11 @@ public class Complaint {
     @JoinColumn(name = "customer_id", nullable = false)
     private Customer customer;
 
+    // Product registered by the customer
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "registered_product_id")
+    private RegisteredProduct registeredProduct;
+
     @Column(name = "subject", nullable = false, length = 150)
     private String subject;
 
@@ -44,7 +51,7 @@ public class Complaint {
     @Column(name = "service_longitude", nullable = false)
     private Double serviceLongitude;
 
-    // Automatically selected nearest branch
+    // Selected or automatically selected branch
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "branch_id")
     private Branch branch;
@@ -54,7 +61,7 @@ public class Complaint {
     @JoinColumn(name = "assigned_manager_id")
     private User assignedManager;
 
-    // Technician assigned manually by the branch manager
+    // Technician assigned manually or automatically
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assigned_technician_id")
     private User assignedTechnician;
@@ -111,6 +118,14 @@ public class Complaint {
 
     public void setCustomer(Customer customer) {
         this.customer = customer;
+    }
+
+    public RegisteredProduct getRegisteredProduct() {
+        return registeredProduct;
+    }
+
+    public void setRegisteredProduct(RegisteredProduct registeredProduct) {
+        this.registeredProduct = registeredProduct;
     }
 
     public String getSubject() {

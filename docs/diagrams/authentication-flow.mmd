@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant C as Client (React)
+    participant F as JwtAuthenticationFilter
+    participant FL as FirstLoginPasswordChangeFilter
+    participant AC as AuthController / AuthService
+    participant DB as MySQL
+
+    C->>AC: POST /api/auth/login (email, password)
+    AC->>DB: Load User & verify BCrypt password
+    AC-->>C: 200 OK (token, tokenType=Bearer, mustChangePassword)
+    C->>F: Request with Authorization: Bearer <JWT>
+    F->>F: Validate signature, expiry & blacklist
+    F->>DB: Load CustomUserPrincipal
+    F->>FL: Forward authenticated context
+    alt mustChangePassword == true and URI != /api/auth/change-password
+        FL-->>C: 403 Forbidden (Password Change Required)
+    else Allowed
+        FL-->>C: Proceed to Controller
+    end

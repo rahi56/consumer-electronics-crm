@@ -1,3 +1,4 @@
+
 package com.rahim.crm.technician.repository;
 
 import com.rahim.crm.technician.entity.TechnicianLocation;
@@ -17,24 +18,30 @@ import java.util.Optional;
 public interface TechnicianLocationRepository
         extends JpaRepository<TechnicianLocation, Long> {
 
-    /** Latest GPS fix for a technician across all sessions (for quick lookup). */
+    /**
+     * Latest GPS fix for a technician across all sessions.
+     */
     Optional<TechnicianLocation>
     findFirstByTechnician_IdOrderByRecordedAtDesc(Long technicianId);
 
-    /** All GPS fixes for a duty session, newest first (unbounded — internal use). */
+    /**
+     * Latest GPS fix for a specific duty session.
+     */
     Optional<TechnicianLocation>
     findFirstByDutySession_IdOrderByRecordedAtDesc(Long dutySessionId);
 
     /**
      * Paginated GPS history for a duty session, newest first.
-     * Used by the manager/admin location history endpoint.
      */
     Page<TechnicianLocation>
-    findByDutySession_IdOrderByRecordedAtDesc(Long dutySessionId, Pageable pageable);
+    findByDutySession_IdOrderByRecordedAtDesc(
+            Long dutySessionId,
+            Pageable pageable
+    );
 
     /**
-     * Find the most recent location for a technician within a specific duty session.
-     * Used for throttle checks (compare recordedAt of last saved fix).
+     * Latest location for a technician within a specific duty session.
+     * Used for location update throttle checks.
      */
     Optional<TechnicianLocation>
     findFirstByTechnician_IdAndDutySession_IdOrderByRecordedAtDesc(
@@ -42,6 +49,9 @@ public interface TechnicianLocationRepository
             Long dutySessionId
     );
 
+    /**
+     * All GPS locations belonging to the supplied duty sessions.
+     */
     @Query("""
             SELECT l
             FROM TechnicianLocation l
@@ -50,5 +60,19 @@ public interface TechnicianLocationRepository
             """)
     List<TechnicianLocation> findAllByDutySessionIdsOrderByRecordedAtDesc(
             @Param("dutySessionIds") Collection<Long> dutySessionIds
+    );
+
+    /**
+     * All GPS locations belonging to technicians of a specific branch.
+     * Used by branch managers to view their branch technicians.
+     */
+    @Query("""
+            SELECT l
+            FROM TechnicianLocation l
+            WHERE l.dutySession.technician.branch.id = :branchId
+            ORDER BY l.recordedAt DESC
+            """)
+    List<TechnicianLocation> findAllByBranchIdOrderByRecordedAtDesc(
+            @Param("branchId") Long branchId
     );
 }

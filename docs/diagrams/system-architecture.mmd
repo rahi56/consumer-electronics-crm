@@ -1,0 +1,23 @@
+flowchart LR
+    subgraph Client["Frontend (React + Vite + Leaflet)"]
+        UI["Role Portals (Admin / Manager / Technician / Customer)"]
+        AX["Axios Client + JWT Interceptor"]
+        UI --> AX
+    end
+
+    subgraph Backend["Spring Boot 3.5 Backend (Java 21)"]
+        FILT["RequestCorrelationFilter -> JwtAuthenticationFilter -> FirstLoginPasswordChangeFilter"]
+        SEC["Spring Security + @PreAuthorize"]
+        CTRL["REST Controllers (/api/*)"]
+        SVC["Service Layer (@Transactional + Pessimistic Locks)"]
+        SCHED["TechnicianAssignmentScheduler (@Scheduled 30s)"]
+        REPO["Spring Data JPA Repositories"]
+        AX -->|HTTPS/JSON + Bearer JWT| FILT
+        FILT --> SEC --> CTRL --> SVC --> REPO
+        SCHED --> SVC
+    end
+
+    subgraph Data["MySQL Database (crm)"]
+        DB[("14 Tables")]
+        REPO --> DB
+    end

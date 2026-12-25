@@ -1,0 +1,12 @@
+flowchart TD
+    A["Customer files complaint with GPS"] --> B["ComplaintService: Haversine nearest active branch + enabled manager"]
+    B -->|None found| C["409 Conflict: No active branch with enabled manager"]
+    B -->|Branch & manager set| D["TechnicianEligibilityService: filter branch technicians"]
+    D --> E["Exclude disabled, attempted, busy, pending, off-duty, stale GPS > 120s"]
+    E -->|No eligible candidates| F["Remains unassigned in Manager Queue"]
+    E -->|Candidates found| G["TechnicianScoringService: 80% distance + 15% workload + 5% fairness"]
+    G --> H["TechnicianAssignmentService: lock complaint & best candidate"]
+    H --> I["Create PENDING offer (5-minute deadline)"]
+    I -->|ACCEPTED| J["Assign technician to complaint"]
+    I -->|REJECTED or EXPIRED| K["Mark offer REJECTED / EXPIRED"]
+    K --> D

@@ -210,6 +210,9 @@ public class SecurityConfig {
                                 "/actuator/info")
                         .permitAll()
 
+                        .requestMatchers(
+                                "/api/products"
+                        ).permitAll()
                         .anyRequest().authenticated())
 
                 .sessionManagement(session -> session

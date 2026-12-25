@@ -3,6 +3,7 @@ package com.rahim.crm.complaint.repository;
 
 import com.rahim.crm.complaint.entity.Complaint;
 import com.rahim.crm.complaint.entity.ComplaintStatus;
+import com.rahim.crm.technician.entity.TechnicianAssignment.AssignmentStatus;
 
 import jakarta.persistence.LockModeType;
 
@@ -61,6 +62,41 @@ public interface ComplaintRepository
     // Paginated unassigned complaints for a branch manager.
     Page<Complaint> findByAssignedManager_IdAndAssignedTechnicianIsNullOrderByCreatedAtDesc(
             Long managerId,
+            Pageable pageable
+    );
+
+    // Find complaints requiring manager intervention.
+    // Exclude complaints that already have a pending technician offer.
+    @Query(
+            value = """
+                    SELECT c
+                    FROM Complaint c
+                    WHERE c.assignedManager.id = :managerId
+                      AND c.assignedTechnician IS NULL
+                      AND NOT EXISTS (
+                          SELECT a.id
+                          FROM TechnicianAssignment a
+                          WHERE a.complaint = c
+                            AND a.status = :pendingStatus
+                      )
+                    ORDER BY c.createdAt DESC
+                    """,
+            countQuery = """
+                    SELECT COUNT(c)
+                    FROM Complaint c
+                    WHERE c.assignedManager.id = :managerId
+                      AND c.assignedTechnician IS NULL
+                      AND NOT EXISTS (
+                          SELECT a.id
+                          FROM TechnicianAssignment a
+                          WHERE a.complaint = c
+                            AND a.status = :pendingStatus
+                      )
+                    """
+    )
+    Page<Complaint> findComplaintsRequiringManagerIntervention(
+            @Param("managerId") Long managerId,
+            @Param("pendingStatus") AssignmentStatus pendingStatus,
             Pageable pageable
     );
 

@@ -40,7 +40,6 @@ public class TechnicianLocationController {
         this.locationService = locationService;
     }
 
-    // Technician: update current GPS location
     @PostMapping("/update")
     @PreAuthorize("hasRole('TECHNICIAN')")
     @Operation(summary = "Update technician GPS location")
@@ -49,25 +48,20 @@ public class TechnicianLocationController {
     ) {
         locationService.updateLocation(request);
 
-        return ResponseEntity.ok(
-                "Location updated successfully"
-        );
+        return ResponseEntity.ok("Location updated successfully");
     }
 
-    // Admin/Manager: view all accessible technicians' latest locations
     @GetMapping("/all")
     @PreAuthorize("hasAnyRole('ADMIN', 'BRANCH_MANAGER')")
     @Operation(summary = "Get all accessible technicians' latest locations")
     public ResponseEntity<List<TechnicianLocationResponse>>
     getAllTechnicianLocations() {
 
-        List<TechnicianLocationResponse> locations =
-                locationService.getAllTechnicianLocations();
-
-        return ResponseEntity.ok(locations);
+        return ResponseEntity.ok(
+                locationService.getAllTechnicianLocations()
+        );
     }
 
-    // Admin/Manager: view latest location of a specific technician
     @GetMapping("/{technicianId}")
     @PreAuthorize("hasAnyRole('ADMIN', 'BRANCH_MANAGER')")
     @Operation(summary = "Get latest location of a technician")
@@ -82,8 +76,6 @@ public class TechnicianLocationController {
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
-
-    // Admin/Manager: view paginated location history for a duty session
     @GetMapping("/{technicianId}/history")
     @PreAuthorize("hasAnyRole('ADMIN', 'BRANCH_MANAGER')")
     @Operation(summary = "Get technician location history")
@@ -94,7 +86,8 @@ public class TechnicianLocationController {
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size
     ) {
-        if (page < 0 || size < 1 || size > 100) {
+        if (technicianId <= 0 || dutySessionId <= 0 ||
+                page < 0 || size < 1 || size > 100) {
             return ResponseEntity.badRequest().build();
         }
 

@@ -1,8 +1,10 @@
 
-
 package com.rahim.crm.customer.entity;
 
+import com.rahim.crm.product.entity.Product;
+
 import jakarta.persistence.*;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -29,6 +31,13 @@ public class RegisteredProduct {
     @JoinColumn(name = "customer_id", nullable = false)
     private Customer customer;
 
+    // Catalog relationship.
+    // Nullable temporarily to preserve existing registrations.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id")
+    private Product product;
+
+    // Historical snapshots for backward compatibility.
     @Column(name = "product_name", nullable = false, length = 150)
     private String productName;
 
@@ -80,6 +89,14 @@ public class RegisteredProduct {
 
     public void setCustomer(Customer customer) {
         this.customer = customer;
+    }
+
+    public Product getProduct() {
+        return product;
+    }
+
+    public void setProduct(Product product) {
+        this.product = product;
     }
 
     public String getProductName() {

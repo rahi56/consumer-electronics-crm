@@ -23,7 +23,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -76,56 +79,62 @@ public class TechnicianLocationService {
             );
         }
 
-        List<User> technicians = userRepository.findAll();
+        List<User> technicians;
+        if (requester.getRole() == Role.ADMIN) {
+            technicians = userRepository.findAllByRoleAndEnabledTrue(Role.TECHNICIAN);
+        } else {
+            if (requester.getBranch() == null) {
+                throw new AccessDeniedException(
+                        "Your account is not assigned to any branch"
+                );
+            }
+            technicians = userRepository
+                    .findAllByBranch_IdAndRole(requester.getBranch().getId(), Role.TECHNICIAN)
+                    .stream()
+                    .filter(User::isEnabled)
+                    .toList();
+        }
 
-        List<TechnicianLocationResponse> responses = new java.util.ArrayList<>();
+        if (technicians.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> techIds = technicians.stream().map(User::getId).toList();
+
+        Map<Long, TechnicianDutySession> activeSessionsByTechId = new HashMap<>();
+        List<Long> activeSessionIds = new ArrayList<>();
+        for (TechnicianDutySession session : dutyRepository
+                .findAllByTechnicianIdsAndStatus(techIds, DutyStatus.ACTIVE)) {
+            Long techId = session.getTechnician().getId();
+            if (activeSessionsByTechId.putIfAbsent(techId, session) == null) {
+                activeSessionIds.add(session.getId());
+            }
+        }
+
+        if (activeSessionIds.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, TechnicianLocation> latestLocationBySessionId = new HashMap<>();
+        for (TechnicianLocation location : locationRepository
+                .findAllByDutySessionIdsOrderByRecordedAtDesc(activeSessionIds)) {
+            latestLocationBySessionId.putIfAbsent(location.getDutySession().getId(), location);
+        }
+
+        List<TechnicianLocationResponse> responses = new ArrayList<>();
 
         for (User technician : technicians) {
-
-            // Only technicians
-            if (technician.getRole() != Role.TECHNICIAN) {
+            TechnicianDutySession session = activeSessionsByTechId.get(technician.getId());
+            if (session == null) {
                 continue;
             }
 
-            // Ignore disabled accounts
-            if (!technician.isEnabled()) {
+            TechnicianLocation latestLocation = latestLocationBySessionId.get(session.getId());
+            if (latestLocation == null) {
                 continue;
             }
 
-            // Enforce branch-level access
-            enforceLocationAccess(requester, technician);
-
-            // Find active duty session
-            Optional<TechnicianDutySession> activeDuty =
-                    dutyRepository.findFirstByTechnician_IdAndStatus(
-                            technician.getId(),
-                            DutyStatus.ACTIVE
-                    );
-
-            // No active duty means no live location to display
-            if (activeDuty.isEmpty()) {
-                continue;
-            }
-
-            TechnicianDutySession session = activeDuty.get();
-
-            // Find latest GPS location
-            Optional<TechnicianLocation> latestLocation =
-                    locationRepository.findFirstByDutySession_IdOrderByRecordedAtDesc(
-                            session.getId()
-                    );
-
-            if (latestLocation.isEmpty()) {
-                continue;
-            }
-
-            responses.add(
-                    toResponse(
-                            technician,
-                            session,
-                            latestLocation.get()
-                    )
-            );
+            responses.add(toResponse(technician, session, latestLocation));
         }
 
         return responses;
@@ -362,7 +371,10 @@ public class TechnicianLocationService {
                 technician.getId(),
                 technician.getName(),
                 technician.getTechnicianId(),
+                technician.getBranch() != null ? technician.getBranch().getId() : null,
+                technician.getBranch() != null ? technician.getBranch().getName() : null,
                 session.getId(),
+                session.getStatus().name(),
                 location.getLatitude(),
                 location.getLongitude(),
                 location.getAccuracy(),
