@@ -34,6 +34,28 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // Find all enabled users with a specific role.
     List<User> findAllByRoleAndEnabledTrue(Role role);
 
+    @Query("""
+            SELECT u
+            FROM User u
+            LEFT JOIN FETCH u.branch
+            WHERE u.role = :role
+              AND u.enabled = true
+            """)
+    List<User> findAllEnabledByRoleWithBranch(@Param("role") Role role);
+
+    @Query("""
+            SELECT u
+            FROM User u
+            LEFT JOIN FETCH u.branch
+            WHERE u.branch.id = :branchId
+              AND u.role = :role
+              AND u.enabled = true
+            """)
+    List<User> findAllEnabledByBranchAndRoleWithBranch(
+            @Param("branchId") Long branchId,
+            @Param("role") Role role
+    );
+
     // Find the enabled manager assigned to a branch.
     Optional<User> findFirstByBranch_IdAndRoleAndEnabledTrue(
             Long branchId,

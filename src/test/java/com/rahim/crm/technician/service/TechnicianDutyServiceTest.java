@@ -98,7 +98,7 @@ class TechnicianDutyServiceTest {
 
     @Test
     void endDuty_pendingOffer_throwsIllegalState() {
-        when(dutyRepository.findFirstByTechnician_IdAndStatus(30L, DutyStatus.ACTIVE))
+        when(dutyRepository.findActiveSessionForUpdate(30L))
                 .thenReturn(Optional.of(new TechnicianDutySession()));
         when(assignmentRepository.existsByTechnician_IdAndStatus(30L, AssignmentStatus.PENDING))
                 .thenReturn(true);
@@ -108,7 +108,7 @@ class TechnicianDutyServiceTest {
 
     @Test
     void endDuty_activeComplaint_throwsIllegalState() {
-        when(dutyRepository.findFirstByTechnician_IdAndStatus(30L, DutyStatus.ACTIVE))
+        when(dutyRepository.findActiveSessionForUpdate(30L))
                 .thenReturn(Optional.of(new TechnicianDutySession()));
         when(assignmentRepository.existsByTechnician_IdAndStatus(30L, AssignmentStatus.PENDING))
                 .thenReturn(false);
@@ -119,12 +119,20 @@ class TechnicianDutyServiceTest {
     }
 
     @Test
+    void endDuty_noActiveSession_throwsIllegalState() {
+        when(dutyRepository.findActiveSessionForUpdate(30L))
+                .thenReturn(Optional.empty());
+
+        assertThrows(IllegalStateException.class, () -> dutyService.endDuty(request));
+    }
+
+    @Test
     void endDuty_success() {
         TechnicianDutySession session = new TechnicianDutySession();
         ReflectionTestUtils.setField(session, "id", 1L);
         session.setStatus(DutyStatus.ACTIVE);
 
-        when(dutyRepository.findFirstByTechnician_IdAndStatus(30L, DutyStatus.ACTIVE))
+        when(dutyRepository.findActiveSessionForUpdate(30L))
                 .thenReturn(Optional.of(session));
         when(assignmentRepository.existsByTechnician_IdAndStatus(30L, AssignmentStatus.PENDING))
                 .thenReturn(false);

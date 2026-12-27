@@ -81,18 +81,17 @@ public class TechnicianLocationService {
 
         List<User> technicians;
         if (requester.getRole() == Role.ADMIN) {
-            technicians = userRepository.findAllByRoleAndEnabledTrue(Role.TECHNICIAN);
+            technicians = userRepository.findAllEnabledByRoleWithBranch(Role.TECHNICIAN);
         } else {
             if (requester.getBranch() == null) {
                 throw new AccessDeniedException(
                         "Your account is not assigned to any branch"
                 );
             }
-            technicians = userRepository
-                    .findAllByBranch_IdAndRole(requester.getBranch().getId(), Role.TECHNICIAN)
-                    .stream()
-                    .filter(User::isEnabled)
-                    .toList();
+            technicians = userRepository.findAllEnabledByBranchAndRoleWithBranch(
+                    requester.getBranch().getId(),
+                    Role.TECHNICIAN
+            );
         }
 
         if (technicians.isEmpty()) {
@@ -117,7 +116,7 @@ public class TechnicianLocationService {
 
         Map<Long, TechnicianLocation> latestLocationBySessionId = new HashMap<>();
         for (TechnicianLocation location : locationRepository
-                .findAllByDutySessionIdsOrderByRecordedAtDesc(activeSessionIds)) {
+                .findLatestLocationsByDutySessionIds(activeSessionIds)) {
             latestLocationBySessionId.putIfAbsent(location.getDutySession().getId(), location);
         }
 
@@ -174,17 +173,15 @@ public class TechnicianLocationService {
                         )
                 );
 
-        // Throttle check: skip write if last fix is too recent
-        Optional<TechnicianLocation> lastFix =
-                locationRepository
-                        .findFirstByTechnician_IdAndDutySession_IdOrderByRecordedAtDesc(
-                                technicianId,
-                                activeSession.getId()
-                        );
+        // Throttle check: skip write if last fix is too recent (scalar MAX query)
+        Optional<LocalDateTime> lastRecordedAt = locationRepository.findLatestRecordedAt(
+                technicianId,
+                activeSession.getId()
+        );
 
-        if (lastFix.isPresent()) {
+        if (lastRecordedAt.isPresent()) {
             long secondsSinceLast = Duration.between(
-                    lastFix.get().getRecordedAt(),
+                    lastRecordedAt.get(),
                     LocalDateTime.now()
             ).toSeconds();
 

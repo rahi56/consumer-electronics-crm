@@ -17,6 +17,10 @@ import java.time.LocalDateTime;
                 @Index(
                         name = "idx_duty_status",
                         columnList = "status"
+                ),
+                @Index(
+                        name = "idx_duty_technician_status",
+                        columnList = "technician_id, status"
                 )
         }
 )

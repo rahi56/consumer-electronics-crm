@@ -104,10 +104,7 @@ public class TechnicianDutyService {
         Long technicianId = getAuthenticatedTechnicianId();
 
         TechnicianDutySession session = dutyRepository
-                .findFirstByTechnician_IdAndStatus(
-                        technicianId,
-                        DutyStatus.ACTIVE
-                )
+                .findActiveSessionForUpdate(technicianId)
                 .orElseThrow(() ->
                         new IllegalStateException("No active duty session found")
                 );

@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
                 @Index(name = "idx_complaint_customer", columnList = "customer_id"),
                 @Index(name = "idx_complaint_status", columnList = "status"),
                 @Index(name = "idx_complaint_branch", columnList = "branch_id"),
+                @Index(name = "idx_complaint_tech_status", columnList = "assigned_technician_id, status"),
                 @Index(name = "idx_complaint_registered_product", columnList = "registered_product_id")
         }
 )

@@ -18,7 +18,9 @@ import java.time.LocalDateTime;
                 @Index(name = "idx_assignment_status",
                         columnList = "status"),
                 @Index(name = "idx_assignment_deadline",
-                        columnList = "response_deadline")
+                        columnList = "response_deadline"),
+                @Index(name = "idx_assignment_tech_status",
+                        columnList = "technician_id, status")
         }
 )
 public class TechnicianAssignment {

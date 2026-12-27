@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -74,5 +75,30 @@ public interface TechnicianLocationRepository
             """)
     List<TechnicianLocation> findAllByBranchIdOrderByRecordedAtDesc(
             @Param("branchId") Long branchId
+    );
+
+    @Query("""
+            SELECT MAX(l.recordedAt)
+            FROM TechnicianLocation l
+            WHERE l.technician.id = :technicianId
+              AND l.dutySession.id = :dutySessionId
+            """)
+    Optional<LocalDateTime> findLatestRecordedAt(
+            @Param("technicianId") Long technicianId,
+            @Param("dutySessionId") Long dutySessionId
+    );
+
+    @Query("""
+            SELECT l
+            FROM TechnicianLocation l
+            WHERE l.id IN (
+                SELECT MAX(l2.id)
+                FROM TechnicianLocation l2
+                WHERE l2.dutySession.id IN :dutySessionIds
+                GROUP BY l2.dutySession.id
+            )
+            """)
+    List<TechnicianLocation> findLatestLocationsByDutySessionIds(
+            @Param("dutySessionIds") Collection<Long> dutySessionIds
     );
 }

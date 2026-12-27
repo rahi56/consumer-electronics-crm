@@ -4,13 +4,14 @@ import com.rahim.crm.Security.CustomUserDetailsService;
 import com.rahim.crm.Security.FirstLoginPasswordChangeFilter;
 import com.rahim.crm.Security.JwtAuthenticationFilter;
 import com.rahim.crm.Security.JwtService;
-import com.rahim.crm.complaint.controller.ManagerComplaintController;
 import com.rahim.crm.complaint.service.ComplaintService;
 import com.rahim.crm.config.SecurityConfig;
 import com.rahim.crm.controller.AdminReportController;
 import com.rahim.crm.customer.controller.CustomerPortalController;
 import com.rahim.crm.customer.service.CustomerPortalService;
 import com.rahim.crm.dto.AdminDashboardSummaryResponse;
+import com.rahim.crm.manager.controller.ManagerComplaintController;
+import com.rahim.crm.manager.service.ManagerComplaintService;
 import com.rahim.crm.service.AdminReportService;
 import com.rahim.crm.technician.controller.TechnicianComplaintController;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,7 @@ class SecurityAuthorizationTest {
 
     @MockitoBean private AdminReportService adminReportService;
     @MockitoBean private ComplaintService complaintService;
+    @MockitoBean private ManagerComplaintService managerComplaintService;
     @MockitoBean private CustomerPortalService customerPortalService;
     @MockitoBean private JwtAuthenticationFilter jwtAuthenticationFilter;
     @MockitoBean private FirstLoginPasswordChangeFilter firstLoginPasswordChangeFilter;
@@ -88,7 +90,7 @@ class SecurityAuthorizationTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void managerComplaints_asAdmin_returnsForbidden() throws Exception {
-        when(complaintService.getManagerComplaints(any(), any())).thenReturn(Page.empty());
+        when(managerComplaintService.getManagerComplaints(any(), any())).thenReturn(Page.empty());
         mockMvc.perform(get("/api/manager/complaints"))
                 .andExpect(status().isForbidden());
     }

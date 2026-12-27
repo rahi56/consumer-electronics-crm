@@ -17,6 +17,10 @@ import java.time.LocalDateTime;
                 @Index(
                         name = "idx_location_duty_session",
                         columnList = "duty_session_id"
+                ),
+                @Index(
+                        name = "idx_location_session_recorded",
+                        columnList = "duty_session_id, recorded_at"
                 )
         }
 )
